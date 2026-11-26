@@ -1,0 +1,203 @@
+"""Literal NFC strings; offsets are Python code points, never browser offsets."""
+
+import json
+import re
+import unicodedata as u
+from pathlib import Path
+
+MENUS = json.loads(
+    Path(__file__).with_name("menus.hi.json").read_text(encoding="utf-8")
+)
+PROMPTS = MENUS["prompts"]
+
+
+def normal(s):
+    return u.normalize("NFC", s).strip()
+
+
+def comparison(s):
+    return normal(s).casefold().strip(' ,।.!?;:—-"“”')
+
+
+def confirmation(s):
+    s = comparison(s)
+    if s in MENUS["yes"]:
+        return True
+    if s in MENUS["no"]:
+        return False
+    return None
+
+
+HI_NUMBERS = (
+    "शून्य एक दो तीन चार पाँच छह सात आठ नौ दस ग्यारह बारह तेरह चौदह पंद्रह सोलह सत्रह अठारह उन्नीस बीस इक्कीस बाईस तेईस चौबीस पच्चीस छब्बीस सत्ताईस अट्ठाईस उनतीस तीस इकतीस बत्तीस तैंतीस चौंतीस पैंतीस छत्तीस सैंतीस अड़तीस उनतालीस चालीस इकतालीस बयालीस तैंतालीस चवालीस पैंतालीस छियालीस सैंतालीस अड़तालीस उनचास पचास इक्यावन बावन तिरपन चौवन पचपन छप्पन सत्तावन अट्ठावन उनसठ साठ इकसठ बासठ तिरसठ चौंसठ पैंसठ छियासठ सड़सठ अड़सठ उनहत्तर सत्तर इकहत्तर बहत्तर तिहत्तर चौहत्तर पचहत्तर छिहत्तर सतहत्तर अठहत्तर उनासी अस्सी इक्यासी बयासी तिरासी चौरासी पचासी छियासी सतासी अट्ठासी नवासी नब्बे इक्यानवे बानवे तिरानवे चौरानवे पंचानवे छियानवे सत्तानवे अट्ठानवे निन्यानवे"
+).split()
+ROMAN_NUMBERS = (
+    "shunya ek do teen chaar paanch chhah saat aath nau das gyarah barah terah chaudah pandrah solah satrah atharah unnis bees ikkis bais teis chaubis pachchis chhabbis sattais atthais untis tees iktis battis taintis chauntis paintis chhattis saintis adtis untalis chalis iktalis bayalis taintalis chawalis paintalis chhiyalis saintalis adtalis unchas pachas ikyavan bavan tirpan chauvan pachpan chhappan sattavan atthavan unsath sath iksath basath tirsath chaunsath painsath chhiyasath sadsath adsath unhattar sattar ikhattar bahattar tihattar chauhattar pachhattar chhihattar satahattar athahattar unasi assi ikyasi bayasi tirasi chaurasi pachasi chhiyasi satasi atthasi navasi nabbe ikyanave banave tiranave chauranave pachanave chhiyanave sattanave atthanave ninyanave"
+).split()
+
+
+NUMBER_NAMES = {
+    name: i for table in [HI_NUMBERS, ROMAN_NUMBERS] for i, name in enumerate(table)
+}
+NUMBER_NAMES.update({"पांच": 5, "छः": 6, "छह": 6, "panch": 5, "char": 4})
+
+
+def number(s):
+    s = comparison(s)
+    if s.isdecimal():
+        n = int(s)
+        return n if 0 <= n <= 999 else None
+    if s in NUMBER_NAMES:
+        return NUMBER_NAMES[s]
+    match = re.fullmatch(r"(.*?)\s*(?:सौ|sau)\s*(.*)", s)
+    if match:
+        prefix, suffix = match.groups()
+        first = (
+            (int(prefix) if prefix.isdecimal() else NUMBER_NAMES.get(prefix))
+            if prefix
+            else 1
+        )
+        last = (
+            (int(suffix) if suffix.isdecimal() else NUMBER_NAMES.get(suffix))
+            if suffix
+            else 0
+        )
+        if (
+            first is not None
+            and last is not None
+            and 1 <= first <= 9
+            and 0 <= last <= 99
+        ):
+            return first * 100 + last
+    return None
+
+
+def command(s, bare=False):
+    literal = normal(s).strip(' ,।.!?;:—-"“”')
+    if not bare:
+        m = re.match(r"^(?:कलम|क़लम|kalam)[\s,।:]+(.+)$", literal, re.I)
+        if not m:
+            return None
+        literal = m[1].strip()
+    s = comparison(literal)
+    for item in MENUS["commands"]:
+        if s in item["aliases"]:
+            return (item["action"], None)
+    m = re.fullmatch(r"(?:प्रश्न|prashn) (.+?)(?: पढ़ो| padho)?", s)
+    if m and number(m[1]) is not None:
+        return ("question", number(m[1]))
+    m = re.fullmatch(
+        r"(?:पिछले वाक्य में|pichhle vaakya mein) (.+?) (?:की जगह|ki jagah) (.+?) (?:लिखो|likho)",
+        literal,
+        re.I,
+    )
+    if m:
+        return ("one_replace", (m[1], m[2]))
+    return None
+
+
+def tokens(s):
+    result = []
+    for i, m in enumerate(re.finditer(r"\S+", s), 1):
+        a, b = m.span()
+        while a < b and u.category(s[a])[0] in "PS":
+            a += 1
+        while b > a and u.category(s[b - 1])[0] in "PS":
+            b -= 1
+        if a == b:
+            a, b = m.span()
+        result.append(
+            {
+                "id": str(i),
+                "number": i,
+                "start": a,
+                "end": b,
+                "literal": s[a:b],
+                "token": m[0],
+            }
+        )
+    return result
+
+
+def replace_span(s, first, last, replacement):
+    ts = tokens(s)
+    if not 1 <= first <= last <= len(ts):
+        raise ValueError("शब्द क्रम सीमा से बाहर है")
+    return s[: ts[first - 1]["start"]] + normal(replacement) + s[ts[last - 1]["end"] :]
+
+
+NAMES = {
+    "्": "हलन्त विराम",
+    "़": "नुक़्ता",
+    "ं": "अनुस्वार",
+    "ँ": "चन्द्रबिन्दु",
+    "ः": "विसर्ग",
+    " ": "खाली जगह",
+    "\t": "टैब खाली जगह",
+    "\n": "नई पंक्ति",
+    "\u00a0": "NBSP अटूट खाली जगह",
+    "\u200c": "ZWNJ असंयुक्त संकेत",
+    "\u200d": "ZWJ संयुक्त संकेत",
+    "ि": "छोटी इ की मात्रा",
+    "ी": "बड़ी ई की मात्रा",
+    "ा": "आ की मात्रा",
+    "ु": "छोटी उ की मात्रा",
+    "ू": "बड़ी ऊ की मात्रा",
+    "े": "ए की मात्रा",
+    "ै": "ऐ की मात्रा",
+    "ो": "ओ की मात्रा",
+    "ौ": "औ की मात्रा",
+    "ृ": "ऋ की मात्रा",
+    ".": "बिंदु",
+    ",": "अल्प विराम",
+    "।": "पूर्ण विराम",
+    "!": "विस्मय चिन्ह",
+    "?": "प्रश्न चिन्ह",
+}
+NAMES.update(
+    {
+        "ऱ": "देवनागरी र और नुक़्ता, एक कोड बिंदु 0931",
+        "ऩ": "देवनागरी न और नुक़्ता, एक कोड बिंदु 0929",
+        "ऴ": "देवनागरी ळ और नुक़्ता, एक कोड बिंदु 0934",
+    }
+)
+
+
+def inspect_text(s):
+    names = []
+    for c in s:
+        if c in NAMES:
+            name = NAMES[c]
+        elif c.isascii() and c.isalpha():
+            name = "अंग्रेज़ी " + ("बड़ा " if c.isupper() else "छोटा ") + c
+        elif "\u0904" <= c <= "\u0939" and u.category(c).startswith("L"):
+            name = "देवनागरी अक्षर " + c
+        elif c.isdecimal() and (c.isascii() or "\u0966" <= c <= "\u096f"):
+            name = ("अंग्रेज़ी अंक " if c.isascii() else "देवनागरी अंक ") + str(int(c))
+        else:
+            name = u.name(c, "अनजान") + " U+" + format(ord(c), "04X")
+        names.append(name)
+    return " ; ".join(names)
+
+
+LETTERS = list("अआइईउऊऋएऐओऔकखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह")
+MARKS = list("ािीुूृेैोौ़्ंँः")
+ALPHABETS = {
+    "letters": LETTERS,
+    "marks": MARKS,
+    "latin": list("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"),
+    "signs": list("0123456789")
+    + [" ", ".", ",", "।", "?", "!", "-", "(", ")", ":", ";"],
+}
+
+
+def compose(pieces):
+    s = "".join(pieces)
+    # Validate each orthographic syllable, allowing a word-final virama.
+    consonant = "[क-हक़-य़ऱऩऴ]"
+    vowel = "[अ-औऄऑऍऎऒॠॡ]"
+    syllable = rf"(?:{consonant}़?(?:्{consonant}़?)*(?:्|[ािीुूृॄेैोौॅॉॢॣ]?[ंँ]?ः?)|{vowel}[ंँ]?ः?)"
+    pattern = rf"(?:{syllable}|[A-Za-z0-9\s.,।?!:;()\-])*"
+    if not re.fullmatch(pattern, s):
+        raise ValueError("यह मात्रा या चिन्ह यहाँ नहीं जुड़ सकता")
+    return u.normalize("NFC", s)

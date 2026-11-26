@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="hi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#252450" />
+    <title>अपनी कलम · आपकी आवाज़, आपके शब्द</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#workspace">मुख्य काम पर जाएँ</a>
+    <header class="top">
+      <a class="brand" href="/" aria-label="अपनी कलम शुरुआत"
+        ><span class="brand-mark" aria-hidden="true">क</span
+        ><span>अपनी कलम<small>आपकी आवाज़, आपके शब्द</small></span></a
+      ><a href="/teacher">टीचर का कमरा ↗</a>
+    </header>
+    <main id="workspace">
+      <div class="eyebrow">बोलिए · सुनिए · अपनी लिखावट चुनिए</div>
+      <section id="start" class="welcome">
+        <div>
+          <h1>बात आपकी।<br /><span>कलम भी आपकी।</span></h1>
+          <p class="lead">
+            अपना होमवर्क बोलकर लिखें। हर वाक्य सुनें, अक्षर जाँचें और अपनी
+            मंज़ूरी से टीचर को दें।
+          </p>
+          <p id="intro-en" hidden lang="en">
+            Dictate your own homework. Hear and inspect the exact words, make a
+            change, then approve the copy your teacher receives.
+          </p>
+          <button id="english" class="quiet">English instructions</button>
+        </div>
+        <div class="card start-card">
+          <h2>आज क्या लिखेंगे?</h2>
+          <p>
+            शुरू करें दबाने पर माइक की अनुमति माँगी जाएगी। हेडसेट लगाएँ। माइक
+            आपकी बारी में ही खुलेगा।
+          </p>
+          <label class="check"
+            ><input
+              id="sr-mode"
+              type="checkbox"
+              aria-label="स्क्रीन रीडर से सुनें"
+            />
+            स्क्रीन रीडर से सुनें
+            <small
+              >ऐप की आवाज़ बंद; पढ़ने के बाद जवाब नियंत्रण चुनें।</small
+            ></label
+          ><button id="begin" class="primary">शुरू करें</button
+          ><button id="restore" hidden>पिछला काम खोलें</button>
+          <p class="fine">
+            इस कक्षा के विद्यार्थी और काम काल्पनिक हैं। उत्तर ऐप नहीं बनाता।
+          </p>
+        </div>
+      </section>
+      <section id="picker" class="card" hidden>
+        <h1 id="picker-title">विद्यार्थी चुनें</h1>
+        <div id="choices" class="choice-list"></div>
+        <button id="picker-listen">नंबर बोलें</button
+        ><button id="picker-repeat">सूची सुनें</button
+        ><button id="picker-stop">रोकें</button
+        ><button id="picker-back">शुरुआत</button>
+        <p id="picker-audio-status">माइक बंद है। नंबर चुनें या नंबर बोलें।</p>
+      </section>
+      <section id="editor" hidden>
+        <div class="editor-heading">
+          <div>
+            <p id="identity" class="eyebrow"></p>
+            <h1 id="assignment-title"></h1>
+          </div>
+          <span id="revision" class="pill"></span>
+        </div>
+        <section class="transport" aria-label="आवाज़ और रिकॉर्डिंग">
+          <div class="row">
+            <button id="mic" class="primary">माइक खोलें</button>
+            <button id="finish">बोलना पूरा</button>
+            <button id="stop">रोकें (Esc)</button>
+            <button id="resume-audio">आवाज़ फिर चलाएँ</button>
+          </div>
+          <p id="audio-status">
+            माइक बंद है। आपकी अनुमति के बिना कोई वाक्य नहीं सहेजा जाएगा।
+          </p>
+        </section>
+        <div class="workspace-grid">
+          <aside class="card question-card">
+            <div class="eyebrow" id="question-number"></div>
+            <h2 id="question-text"></h2>
+            <div class="row">
+              <button data-action="previous_question">पिछला प्रश्न</button
+              ><button data-action="next_question">अगला प्रश्न</button>
+            </div>
+            <button data-action="read_question">प्रश्न पढ़ो</button>
+            <p class="fine">
+              बोलते समय “कलम” से आदेश शुरू करें। अपना उत्तर बोलने के लिए माइक
+              खोलें।
+            </p>
+            <details>
+              <summary>बोलने के आदेश</summary>
+              <div id="help"></div>
+            </details>
+            <button data-action="switch">विद्यार्थी या काम बदलो</button>
+          </aside>
+          <div class="writing-column">
+            <section class="card">
+              <div class="row spread">
+                <h2>आपकी उत्तर-पुस्तिका</h2>
+                <span class="dot-label" id="mode-label">तैयार</span>
+              </div>
+              <div id="answers" class="answers"></div>
+              <p id="empty" class="muted">
+                यह पन्ना आपके शब्दों का इंतज़ार कर रहा है।
+              </p>
+              <div id="proposal" class="proposal" hidden>
+                <p class="eyebrow" id="proposal-title">
+                  पहले सुनें · अभी सहेजा नहीं गया
+                </p>
+                <div id="proposal-text" class="literal"></div>
+                <div id="review-questions"></div>
+                <div class="row">
+                  <button id="read-done" hidden>पढ़ लिया, जवाब दें</button
+                  ><button id="yes" class="primary" disabled>
+                    हाँ, स्वीकार करें</button
+                  ><button id="no" disabled>नहीं, बदलना है</button>
+                </div>
+              </div>
+              <div id="menu" class="menu" hidden>
+                <h3 id="menu-title"></h3>
+                <div id="menu-options" class="choice-list"></div>
+                <div class="row">
+                  <button data-action="page_previous">पीछे</button
+                  ><button data-action="page_next">आगे</button>
+                </div>
+                <form id="range-form" hidden>
+                  <div class="row">
+                    <label
+                      >पहला शब्द<input
+                        id="range-first"
+                        aria-label="पहला शब्द"
+                        type="number"
+                        min="1"
+                        required /></label
+                    ><label
+                      >आखिरी शब्द<input
+                        id="range-last"
+                        aria-label="आखिरी शब्द"
+                        type="number"
+                        min="1"
+                        required
+                    /></label>
+                  </div>
+                  <button type="submit">सीमा चुनें</button>
+                </form>
+                <div id="spelling-controls" hidden>
+                  <p id="spelling-buffer" class="literal"></p>
+                  <div class="row">
+                    <button data-action="spell_letters">अक्षर</button
+                    ><button data-action="spell_marks">मात्रा</button
+                    ><button data-action="spell_latin">अंग्रेज़ी अक्षर</button
+                    ><button data-action="spell_signs">अंक और चिन्ह</button
+                    ><button data-action="spell_pop">पिछला हिस्सा हटाओ</button
+                    ><button data-action="spell_done">पूरा</button>
+                  </div>
+                </div>
+              </div>
+              <div id="receipt" class="receipt" hidden></div>
+            </section>
+            <section class="card voice-card">
+              <h2>अपने शब्द चुनें</h2>
+              <div class="edit-controls" id="edit-controls"></div>
+              <details id="typed">
+                <summary>कीबोर्ड विकल्प</summary>
+                <form id="text-form">
+                  <label for="typed-text">कीबोर्ड से वाक्य</label
+                  ><textarea
+                    id="typed-text"
+                    rows="3"
+                    maxlength="500"
+                    placeholder="अपने शब्द लिखें। यह पाठ हमेशा उत्तर माना जाएगा।"
+                  ></textarea
+                  ><button type="submit">पाठ सुनें</button>
+                </form>
+              </details>
+            </section>
+          </div>
+        </div>
+      </section>
+      <section class="system-strip">
+        <span id="speech-health">स्थानीय आवाज़ की स्थिति जाँची जा रही है…</span
+        ><button id="speech-retry" hidden>स्पीच फिर तैयार करें</button
+        ><button id="permission-retry" hidden>माइक की अनुमति फिर माँगें</button
+        ><button id="reconnect" hidden>कनेक्शन फिर जोड़ें</button>
+        <p id="notice"></p>
+        <div id="announcement" aria-live="off" aria-atomic="true"></div>
+      </section>
+      <footer>
+        अपनी कलम · एक विद्यार्थी, एक वाक्य, अपना निर्णय।
+        <span lang="en">Local classroom prototype · Megalodon</span>
+      </footer>
+    </main>
+  </body>
+</html>

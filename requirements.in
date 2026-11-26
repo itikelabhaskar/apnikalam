@@ -1,0 +1,6 @@
+fastapi==0.115.12
+uvicorn==0.34.3
+httpx==0.28.1
+faster-whisper==1.2.1
+ctranslate2==4.6.0
+tzdata==2025.2

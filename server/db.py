@@ -1,0 +1,490 @@
+"""Only the web process opens SQLite. Every mutation is one immediate transaction."""
+
+import copy
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+from .turns import (
+    Conflict,
+    canonical,
+    uid,
+    initial,
+    reduce,
+    check_binding,
+    interpret,
+    say,
+    fresh,
+    CAPTURE_PURPOSES,
+)
+from .words import normal
+
+
+def digest(value):
+    return hashlib.sha256(canonical(value).encode()).hexdigest()
+
+
+class Capacity(Conflict):
+    pass
+
+
+class Store:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connection() as c:
+            c.executescript(Path(__file__).with_name("schema.sql").read_text())
+            seed = json.loads(
+                Path(__file__).with_name("seed.json").read_text(encoding="utf8")
+            )
+            for table in ["pupils", "assignments"]:
+                for v in seed[table]:
+                    c.execute(
+                        f"INSERT OR IGNORE INTO {table} VALUES (?,?)",
+                        (v["id"], canonical(v)),
+                    )
+
+    @contextmanager
+    def connection(self):
+        c = sqlite3.connect(self.path, timeout=20)
+        c.row_factory = sqlite3.Row
+        c.execute("PRAGMA foreign_keys=ON")
+        try:
+            yield c
+            c.commit()
+        except BaseException:
+            c.rollback()
+            raise
+        finally:
+            c.close()
+
+    @contextmanager
+    def transaction(self):
+        with self.connection() as c:
+            c.execute("BEGIN IMMEDIATE")
+            yield c
+
+    def classroom(self):
+        with self.connection() as c:
+            return {
+                t: [json.loads(r["data"]) for r in c.execute(f"SELECT data FROM {t}")]
+                for t in ["pupils", "assignments"]
+            }
+
+    def draft(self, pupil, assignment):
+        with self.transaction() as c:
+            p = c.execute("SELECT data FROM pupils WHERE id=?", (pupil,)).fetchone()
+            a = c.execute(
+                "SELECT data FROM assignments WHERE id=?", (assignment,)
+            ).fetchone()
+            if not p or not a or pupil not in json.loads(a["data"])["pupils"]:
+                raise Conflict("विद्यार्थी को यह काम नहीं दिया गया है")
+            row = c.execute(
+                "SELECT data FROM drafts WHERE pupil_id=? AND assignment_id=?",
+                (pupil, assignment),
+            ).fetchone()
+            if row:
+                return json.loads(row["data"])
+            d = initial(uid(), json.loads(p["data"]), json.loads(a["data"]))
+            c.execute(
+                "INSERT INTO drafts VALUES (?,?,?,?)",
+                (d["id"], pupil, assignment, canonical(d)),
+            )
+            return d
+
+    def _get(self, c, id):
+        r = c.execute("SELECT data FROM drafts WHERE id=?", (id,)).fetchone()
+        if not r:
+            raise Conflict("काम नहीं मिला")
+        return json.loads(r["data"])
+
+    def get(self, id):
+        with self.connection() as c:
+            return self._get(c, id)
+
+    def _put(self, c, d):
+        c.execute("UPDATE drafts SET data=? WHERE id=?", (canonical(d), d["id"]))
+
+    def _replay(self, c, id, e):
+        if not isinstance(e.get("eventId"), str) or not 1 <= len(e["eventId"]) <= 100:
+            raise Conflict("eventId आवश्यक है")
+        row = c.execute(
+            "SELECT * FROM events WHERE draft_id=? AND id=?", (id, e["eventId"])
+        ).fetchone()
+        if row:
+            if row["hash"] != digest(e):
+                raise Conflict("इस eventId का पाठ अलग है")
+            return {**json.loads(row["response"]), "replayed": True}
+
+    def _record(self, c, id, e, response):
+        c.execute(
+            "INSERT INTO events VALUES (?,?,?,?)",
+            (id, e["eventId"], digest(e), canonical(response)),
+        )
+
+    def _version(self, d, e):
+        if e.get("expectedVersion") != d["turnSeq"]:
+            raise Conflict("दूसरे पन्ने ने काम बदला। नया पाठ फिर सुनें।")
+
+    def turn(self, id, e):
+        with self.transaction() as c:
+            replay = self._replay(c, id, e)
+            if replay:
+                return replay
+            d = self._get(c, id)
+            self._version(d, e)
+            action = e
+            if e["action"] == "apply_audio":
+                row = c.execute(
+                    "SELECT * FROM jobs WHERE id=? AND draft_id=?", (e["jobId"], id)
+                ).fetchone()
+                if not row:
+                    raise Conflict("रिकॉर्डिंग नहीं मिली")
+                j = json.loads(row["data"])
+                if j["status"] != "ready":
+                    raise Conflict("रिकॉर्डिंग तैयार नहीं है")
+                if j["applied"]:
+                    raise Conflict("रिकॉर्डिंग पहले उपयोग हुई")
+                if e.get("recovered") and j["purpose"] in [
+                    "confirmation",
+                    "menu_reply",
+                ]:
+                    raise Conflict("पुराना जवाब रद्द हुआ। नया जवाब दें।")
+                if j["purpose"] in ["confirmation", "menu_reply"]:
+                    if j["nonce"] != d["nonce"] or j["baseTurnSeq"] != d["turnSeq"]:
+                        raise Conflict("पुराना जवाब रद्द हुआ। फिर बोलें।")
+                elif (
+                    j["contentRevision"] != d["contentRevision"]
+                    or j["target"] != self.audio_target(d)
+                    or j["question"] != d["question"]
+                ):
+                    raise Conflict("रिकॉर्डिंग के बाद पाठ बदला। फिर बोलें।")
+                if j["purpose"] in ["dictation", "replacement"] and (
+                    e.get("recovered") or j["baseTurnSeq"] != d["turnSeq"]
+                ):
+                    # Recovered content can only create a fresh pending proposal, never a command.
+                    action = {
+                        "action": "replace"
+                        if j["purpose"] == "replacement"
+                        else "text",
+                        "text": j["text"],
+                        "raw": j["raw"],
+                        "provenance": "recovered recognition",
+                    }
+                else:
+                    action = interpret(d, j["text"], j["purpose"])
+                if action["action"] in ["text", "replace"]:
+                    action["raw"] = j["raw"]
+                elif action["action"] == "one_replace_apply":
+                    action["state"]["proposal"]["raw"] = j["raw"]
+                j["applied"] = True
+                c.execute(
+                    "UPDATE jobs SET data=?,audio=NULL WHERE id=?",
+                    (canonical(j), j["id"]),
+                )
+            if (
+                action.get("action") == "confirm"
+                and action.get("yes") is True
+                and (d.get("proposal") or {}).get("kind") == "submit"
+            ):
+                check_binding(d, action)
+                receipt = self._finalize(c, d, d["proposal"]["id"])
+                d["proposal"] = None
+                d["mode"] = "idle"
+                d["receipt"] = receipt
+                fresh(d)
+                say(d, "टीचर को भेज दिया। रसीद " + receipt["receipt"])
+            elif action["action"] == "one_replace_apply":
+                d = action["state"]
+            else:
+                try:
+                    d = reduce(d, action)
+                except (ValueError, KeyError, TypeError, IndexError) as ex:
+                    raise Conflict(str(ex)) from ex
+            d["turnSeq"] += 1
+            self._put(c, d)
+            self._record(c, id, e, d)
+            return d
+
+    def _finalize(self, c, d, submission_id):
+        p = d["proposal"]
+        if p["snapshot"]["contentRevision"] != d["contentRevision"]:
+            raise Conflict("पाठ बदला। समीक्षा फिर करें।")
+        existing = c.execute(
+            "SELECT data FROM submissions WHERE draft_id=? AND content_revision=?",
+            (d["id"], d["contentRevision"]),
+        ).fetchone()
+        if existing:
+            return json.loads(existing["data"])
+        if c.execute(
+            "SELECT 1 FROM submissions WHERE id=?", (submission_id,)
+        ).fetchone():
+            raise Conflict("submissionId पहले उपयोग हुआ")
+        s = {
+            "id": submission_id,
+            "draftId": d["id"],
+            "contentRevision": d["contentRevision"],
+            "snapshot": copy.deepcopy(p["snapshot"]),
+            "sha256": p["snapshotHash"],
+            "receipt": "AK-" + uid()[:8].upper(),
+            "createdAt": datetime.now(timezone.utc).isoformat(),
+        }
+        c.execute(
+            "INSERT INTO submissions VALUES (?,?,?,?)",
+            (s["id"], d["id"], d["contentRevision"], canonical(s)),
+        )
+        return s
+
+    def submit(self, id, submission_id, e):
+        with self.transaction() as c:
+            replay = self._replay(c, id, e)
+            if replay:
+                return replay
+            d = self._get(c, id)
+            # Different retry IDs for an already delivered revision return its one receipt.
+            row = c.execute(
+                "SELECT data FROM submissions WHERE draft_id=? AND content_revision=?",
+                (id, e.get("contentRevision")),
+            ).fetchone()
+            if row:
+                result = json.loads(row["data"])
+                self._record(c, id, e, result)
+                return result
+            self._version(d, e)
+            check_binding(d, e)
+            if (
+                d["proposal"]["kind"] != "submit"
+                or e.get("contentRevision") != d["contentRevision"]
+            ):
+                raise Conflict("समीक्षा फिर करें")
+            result = self._finalize(c, d, submission_id)
+            d["proposal"] = None
+            d["mode"] = "idle"
+            d["receipt"] = result
+            d["turnSeq"] += 1
+            fresh(d)
+            say(d, "टीचर को भेज दिया। रसीद " + result["receipt"])
+            self._put(c, d)
+            self._record(c, id, e, result)
+            return result
+
+    def submission(self, id):
+        with self.connection() as c:
+            r = c.execute("SELECT data FROM submissions WHERE id=?", (id,)).fetchone()
+            if not r:
+                raise Conflict("रसीद नहीं मिली")
+            return json.loads(r["data"])
+
+    def submissions(self):
+        with self.connection() as c:
+            return [
+                json.loads(r["data"])
+                for r in c.execute("SELECT data FROM submissions ORDER BY rowid DESC")
+            ]
+
+    def pupil(self, data):
+        name = normal(data.get("name", ""))
+        cls = normal(data.get("class", ""))
+        if not 1 <= len(name) <= 80 or not 1 <= len(cls) <= 20:
+            raise Conflict("नाम और कक्षा आवश्यक हैं")
+        with self.transaction() as c:
+            if c.execute("SELECT count(*) FROM pupils").fetchone()[0] >= 100:
+                raise Conflict("अधिकतम 100 विद्यार्थी")
+            p = {"id": uid(), "name": name, "class": cls}
+            c.execute("INSERT INTO pupils VALUES (?,?)", (p["id"], canonical(p)))
+            return p
+
+    def assignment(self, data):
+        qs = data.get("questions", [])
+        pupils = data.get("pupils", [])
+        if not 1 <= len(qs) <= 30 or not pupils:
+            raise Conflict("1–30 प्रश्न और विद्यार्थी आवश्यक हैं")
+        out = []
+        for q in qs:
+            text = normal(q.get("text", ""))
+            gs = q.get("glossary", [])
+            if not 1 <= len(text) <= 1000 or len(gs) > 100:
+                raise Conflict("प्रश्न या सूची की सीमा गलत है")
+            glossary = []
+            for g in gs:
+                literal = normal(g["literal"])
+                label = normal(g.get("label", literal))
+                if not 1 <= len(literal) <= 100 or not 1 <= len(label) <= 200:
+                    raise Conflict("सूची का शब्द बहुत लंबा है")
+                glossary.append({"literal": literal, "label": label})
+            out.append({"text": text, "glossary": glossary})
+        with self.transaction() as c:
+            for p in pupils:
+                if not c.execute("SELECT 1 FROM pupils WHERE id=?", (p,)).fetchone():
+                    raise Conflict("विद्यार्थी नहीं मिला")
+            family = data.get("family") or uid()
+            versions = [
+                json.loads(r["data"]) for r in c.execute("SELECT data FROM assignments")
+            ]
+            v = 1 + max(
+                [a["version"] for a in versions if a["family"] == family] or [0]
+            )
+            a = {
+                "id": uid(),
+                "family": family,
+                "version": v,
+                "title": normal(data["title"]),
+                "subject": normal(data["subject"]),
+                "questions": out,
+                "pupils": pupils,
+            }
+            if not 1 <= len(a["title"]) <= 120 or not 1 <= len(a["subject"]) <= 80:
+                raise Conflict("शीर्षक और विषय चाहिए")
+            c.execute("INSERT INTO assignments VALUES (?,?)", (a["id"], canonical(a)))
+            return a
+
+    @staticmethod
+    def audio_target(d):
+        from .turns import target
+
+        t = target(d)
+        return {"target": t, "selection": d.get("selection")}
+
+    def upload(self, id, job_id, binding, audio):
+        from .audio import validate_wav
+
+        try:
+            metrics = validate_wav(audio)
+        except ValueError as ex:
+            raise Conflict(str(ex)) from ex
+        sha = hashlib.sha256(audio).hexdigest()
+        with self.transaction() as c:
+            row = c.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if row:
+                j = json.loads(row["data"])
+                if row["draft_id"] != id:
+                    raise Conflict("रिकॉर्डिंग दूसरे काम की है")
+                if j["status"] == "cancelled" and j.get("sha256") is None:
+                    return j
+                if (
+                    row["draft_id"] != id
+                    or j["sha256"] != sha
+                    or any(
+                        j[k] != binding.get(k)
+                        for k in ["purpose", "nonce", "baseTurnSeq"]
+                    )
+                ):
+                    raise Conflict("रिकॉर्डिंग ID का उपयोग दूसरे पाठ के लिए हुआ है")
+                if j["status"] not in ["interrupted", "failed"]:
+                    return j
+            d = self._get(c, id)
+            purpose = binding.get("purpose")
+            if purpose not in [
+                "dictation",
+                "replacement",
+                "menu_reply",
+                "confirmation",
+            ]:
+                raise Conflict("रिकॉर्डिंग का उद्देश्य गलत है")
+            if not row:
+                if (
+                    binding.get("nonce") != d["nonce"]
+                    or binding.get("baseTurnSeq") != d["turnSeq"]
+                ):
+                    raise Conflict("माइक फिर खोलें। यह पुराना जवाब है।")
+                if CAPTURE_PURPOSES.get(d["mode"]) != purpose:
+                    raise Conflict("इस समय यह रिकॉर्डिंग नहीं ली जा सकती")
+            for r in c.execute("SELECT data FROM jobs WHERE draft_id=?", (id,)):
+                active = json.loads(r["data"])
+                if active["id"] != job_id and active["status"] in ["queued", "running"]:
+                    raise Conflict("एक रिकॉर्डिंग पहले से चल रही है। रोकें या प्रतीक्षा करें।")
+            active_count = sum(
+                json.loads(r["data"])["status"] in ["queued", "running"]
+                for r in c.execute("SELECT data FROM jobs")
+            )
+            if active_count >= 2:
+                raise Capacity("आवाज़ की दो क्रियाएँ चल रही हैं। थोड़ी देर बाद फिर बोलें।")
+            j = {
+                "id": job_id,
+                "draftId": id,
+                "sha256": sha,
+                **binding,
+                "status": "queued",
+                "contentRevision": d["contentRevision"],
+                "target": self.audio_target(d),
+                "question": d["question"],
+                "applied": False,
+                "metrics": metrics,
+            }
+            c.execute(
+                "INSERT OR REPLACE INTO jobs VALUES (?,?,?,?)",
+                (job_id, id, canonical(j), audio),
+            )
+            return j
+
+    def job(self, id, job_id):
+        with self.connection() as c:
+            r = c.execute(
+                "SELECT data FROM jobs WHERE id=? AND draft_id=?", (job_id, id)
+            ).fetchone()
+            if not r:
+                raise Conflict("रिकॉर्डिंग नहीं मिली")
+            return json.loads(r["data"])
+
+    def start_job(self, job_id):
+        with self.transaction() as c:
+            r = c.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if not r:
+                return None
+            j = json.loads(r["data"])
+            if j["status"] != "queued":
+                return None
+            j["status"] = "running"
+            c.execute("UPDATE jobs SET data=? WHERE id=?", (canonical(j), job_id))
+            return (j, bytes(r["audio"]))
+
+    def finish_job(self, job_id, result=None, error=None):
+        with self.transaction() as c:
+            r = c.execute("SELECT data FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if not r:
+                return False
+            j = json.loads(r["data"])
+            if j["status"] not in ["running", "queued"]:
+                return False
+            j.update(result or {})
+            j["status"] = "failed" if error else "ready"
+            j["error"] = error
+            c.execute("UPDATE jobs SET data=? WHERE id=?", (canonical(j), job_id))
+            return True
+
+    def cancel_job(self, id, job_id):
+        with self.transaction() as c:
+            self._get(c, id)
+            r = c.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if not r:
+                j = {
+                    "id": job_id,
+                    "draftId": id,
+                    "status": "cancelled",
+                    "sha256": None,
+                    "applied": False,
+                }
+                c.execute(
+                    "INSERT INTO jobs VALUES (?,?,?,NULL)", (job_id, id, canonical(j))
+                )
+                return j
+            if r["draft_id"] != id:
+                raise Conflict("रिकॉर्डिंग दूसरे काम की है")
+            j = json.loads(r["data"])
+            j["status"] = "cancelled"
+            c.execute(
+                "UPDATE jobs SET data=?,audio=NULL WHERE id=?", (canonical(j), job_id)
+            )
+            return j
+
+    def interrupt_jobs(self):
+        with self.transaction() as c:
+            for r in c.execute("SELECT * FROM jobs").fetchall():
+                j = json.loads(r["data"])
+                if j["status"] in ["queued", "running"]:
+                    j["status"] = "interrupted"
+                    c.execute(
+                        "UPDATE jobs SET data=? WHERE id=?", (canonical(j), j["id"])
+                    )

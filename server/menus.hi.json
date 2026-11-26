@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "spellingAliases": {
+    "न": ["na", "न"],
+    "द": ["da", "द"],
+    "क": ["ka", "क"],
+    "ा": ["aa ki matra", "आ की मात्रा"],
+    "ि": ["chhoti i ki matra", "छोटी इ की मात्रा"],
+    "ी": ["badi ee ki matra", "बड़ी ई की मात्रा"],
+    "्": ["halant", "हलन्त", "हलंत"],
+    "़": ["nukta", "नुक्ता", "नुक़्ता"]
+  },
+  "commands": [
+    {
+      "action": "read_question",
+      "label": "प्रश्न पढ़ो",
+      "aliases": ["प्रश्न पढ़ो", "prashn padho"]
+    },
+    {
+      "action": "next_question",
+      "label": "अगला प्रश्न",
+      "aliases": ["अगला प्रश्न", "agla prashn"]
+    },
+    {
+      "action": "previous_question",
+      "label": "पिछला प्रश्न",
+      "aliases": ["पिछला प्रश्न", "pichhla prashn"]
+    },
+    {
+      "action": "choose_words",
+      "label": "शब्द चुनो",
+      "aliases": ["शब्द चुनो", "shabd chuno"]
+    },
+    {
+      "action": "choose_sentence",
+      "label": "वाक्य चुनो",
+      "aliases": ["वाक्य चुनो", "vaakya chuno"]
+    },
+    { "action": "glossary", "label": "सूची", "aliases": ["सूची", "suchi"] },
+    {
+      "action": "spell",
+      "label": "अक्षर से लिखो",
+      "aliases": ["अक्षर से लिखो", "वर्तनी", "vartani"]
+    },
+    {
+      "action": "inspect",
+      "label": "अक्षर सुनाओ",
+      "aliases": ["अक्षर सुनाओ", "स्पेलिंग सुनाओ", "spelling sunao"]
+    },
+    {
+      "action": "delete",
+      "label": "पिछला वाक्य हटाओ",
+      "aliases": ["पिछला वाक्य हटाओ", "pichhla vaakya hatao"]
+    },
+    {
+      "action": "undo",
+      "label": "वापस लो",
+      "aliases": ["वापस लो", "wapas lo"]
+    },
+    {
+      "action": "submit",
+      "label": "जमा करो",
+      "aliases": ["जमा करो", "jama karo"]
+    },
+    {
+      "action": "repeat",
+      "label": "दोबारा पढ़ो",
+      "aliases": ["दोबारा पढ़ो", "dobara padho"]
+    },
+    { "action": "help", "label": "मदद", "aliases": ["मदद", "madad"] },
+    {
+      "action": "cancel",
+      "label": "रद्द करो",
+      "aliases": ["रद्द करो", "cancel"]
+    },
+    { "action": "back", "label": "पीछे जाओ", "aliases": ["पीछे जाओ", "back"] },
+    {
+      "action": "switch",
+      "label": "विद्यार्थी या काम बदलो",
+      "aliases": [
+        "विद्यार्थी बदलो",
+        "काम बदलो",
+        "विद्यार्थी या काम बदलो",
+        "switch"
+      ]
+    },
+    { "action": "page_next", "label": "आगे", "aliases": ["आगे", "aage"] },
+    {
+      "action": "page_previous",
+      "label": "पीछे",
+      "aliases": ["पीछे", "peechhe"]
+    },
+    {
+      "action": "spell_letters",
+      "label": "अक्षर",
+      "aliases": ["अक्षर", "akshar"]
+    },
+    {
+      "action": "spell_marks",
+      "label": "मात्रा",
+      "aliases": ["मात्रा", "matra"]
+    },
+    {
+      "action": "spell_latin",
+      "label": "अंग्रेज़ी अक्षर",
+      "aliases": ["अंग्रेज़ी अक्षर", "latin"]
+    },
+    {
+      "action": "spell_signs",
+      "label": "अंक और चिन्ह",
+      "aliases": ["अंक और चिन्ह", "चिन्ह", "signs"]
+    },
+    {
+      "action": "spell_pop",
+      "label": "पिछला हिस्सा हटाओ",
+      "aliases": ["पिछला हिस्सा हटाओ", "pichhla hissa hatao"]
+    },
+    { "action": "spell_done", "label": "पूरा", "aliases": ["पूरा", "poora"] }
+  ],
+  "prompts": {
+    "save": "क्या यह सही है?",
+    "delete": "क्या यह वाक्य हटाना है?",
+    "undo": "क्या यह बदलाव वापस लेना है?",
+    "submit": "क्या यही उत्तर टीचर को भेजने हैं?"
+  },
+  "yes": ["हाँ", "हां", "haan", "जी", "ji", "ठीक है", "theek hai", "yes"],
+  "no": ["नहीं", "नही", "nahi", "ना", "na", "no"]
+}

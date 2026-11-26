@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="hi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>टीचर का कमरा · अपनी कलम</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/teacher.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/">अपनी कलम<small>टीचर का कमरा</small></a
+      ><a href="/">विद्यार्थी की ओर ↗</a>
+    </header>
+    <main>
+      <div class="eyebrow">सवाल आपके · जवाब विद्यार्थी के</div>
+      <h1>कक्षा की मेज़</h1>
+      <p id="message" role="status"></p>
+      <section id="login" class="card">
+        <h2>टीचर लॉग इन</h2>
+        <p id="demo"></p>
+        <form id="login-form">
+          <label
+            >टीचर पासवर्ड<input
+              id="password"
+              type="password"
+              autocomplete="current-password"
+              required
+              aria-label="टीचर पासवर्ड" /></label
+          ><button class="primary">लॉग इन</button>
+        </form>
+      </section>
+      <section id="desk" hidden>
+        <div class="row">
+          <button id="refresh">इनबॉक्स फिर देखें</button
+          ><button id="logout">लॉग आउट</button>
+        </div>
+        <div class="teacher-grid">
+          <section class="card wide">
+            <h2>स्वीकृत उत्तरों का इनबॉक्स</h2>
+            <p>
+              हर प्रति जमा करते समय की स्थिर प्रति है। बाद के बदलाव पुराने
+              प्रिंट को नहीं बदलते।
+            </p>
+            <div id="inbox"></div>
+          </section>
+          <section class="card">
+            <h2>नया काम / नया संस्करण</h2>
+            <form id="assignment-form">
+              <label
+                >नया या पुराना काम<select id="family">
+                  <option value="">नया काम</option>
+                </select></label
+              ><label
+                >काम का नाम<input id="title" required maxlength="120" /></label
+              ><label>विषय<input id="subject" required maxlength="80" /></label>
+              <h3>किसको देना है?</h3>
+              <div id="pupils"></div>
+              <div id="questions"></div>
+              <button type="button" id="add-question">एक और प्रश्न</button>
+              <p class="fine">
+                हर पंक्ति में सूची का सटीक शब्द और वैकल्पिक बोलने का नाम अलग
+                करने के लिए | लिखें। जैसे DNA | अंग्रेज़ी बड़े अक्षर D N A।
+                पुराने ड्राफ्ट पुराने प्रश्न और सूची रखते हैं।
+              </p>
+              <button class="primary">नया संस्करण सहेजें</button>
+            </form>
+          </section>
+          <section class="card">
+            <h2>विद्यार्थी जोड़ें</h2>
+            <form id="pupil-form">
+              <label>नाम<input id="pupil-name" required maxlength="80" /></label
+              ><label
+                >कक्षा<input id="pupil-class" required maxlength="20" /></label
+              ><button>विद्यार्थी सहेजें</button>
+            </form>
+            <h2>काम के संस्करण</h2>
+            <div id="assignments"></div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

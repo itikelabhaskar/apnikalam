@@ -1,0 +1,354 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+import hashlib
+import hmac
+import html
+import os
+from pathlib import Path
+import secrets
+import time
+from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
+import httpx
+from fastapi import FastAPI, Request, HTTPException, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from .db import Store, Conflict, Capacity
+from .turns import target, CAPTURE_PURPOSES
+from .words import MENUS, tokens, ALPHABETS, inspect_text, number
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+SPEECH = os.environ.get("SPEECH_URL", "http://speech:8001")
+
+
+def create_app(path=None):
+    app = FastAPI()
+    store = Store(path or os.environ.get("APNI_DB", "/data/classroom.db"))
+    app.state.store = store
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="speech-job")
+    store.interrupt_jobs()
+    password = os.environ.get("APNI_TEACHER_PASSWORD") or "demo-kalam"
+
+    def teacher(request):
+        token = request.cookies.get("teacher", "")
+        key = hashlib.sha256(token.encode()).hexdigest()
+        with store.connection() as c:
+            r = c.execute(
+                "SELECT expires FROM sessions WHERE token=?", (key,)
+            ).fetchone()
+            if not r or r["expires"] < time.time():
+                raise HTTPException(401, "टीचर लॉगिन करें")
+
+    def enrich(d):
+        t = target(d)
+        return {
+            **d,
+            "tokens": tokens(t["text"]) if t else [],
+            "target": t,
+            "capturePurpose": CAPTURE_PURPOSES.get(d["mode"]),
+        }
+
+    def process(jobid):
+        work = store.start_job(jobid)
+        if not work:
+            return
+        j, audio = work
+        try:
+            r = httpx.post(SPEECH + "/transcribe", content=audio, timeout=150)
+            r.raise_for_status()
+            result = r.json()
+            if not result.get("text"):
+                raise ValueError("आवाज़ समझ नहीं आई। फिर बोलें।")
+            store.finish_job(jobid, result)
+        except Exception as ex:
+            store.finish_job(jobid, error=str(ex)[:300])
+
+    @app.middleware("http")
+    async def origin(request, call_next):
+        if request.method not in ["GET", "HEAD", "OPTIONS"]:
+            o = request.headers.get("origin")
+            if o and (
+                urlparse(o).netloc != request.url.netloc
+                or urlparse(o).scheme != request.url.scheme
+            ):
+                return JSONResponse(
+                    {"detail": "Same-origin writes required"}, status_code=403
+                )
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Cache-Control"] = (
+            "no-store" if request.url.path.startswith("/api") else "no-cache"
+        )
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
+        )
+        return response
+
+    @app.exception_handler(Conflict)
+    async def conflict(request, ex):
+        return JSONResponse(
+            {"detail": str(ex)},
+            status_code=429 if isinstance(ex, Capacity) else 409,
+            headers={"Retry-After": "3"} if isinstance(ex, Capacity) else None,
+        )
+
+    @app.get("/api/health")
+    async def health():
+        with store.connection() as c:
+            c.execute("SELECT 1")
+        try:
+            async with httpx.AsyncClient(timeout=2) as c:
+                speech = (await c.get(SPEECH + "/health")).json()
+        except Exception:
+            speech = {
+                "recognition": {
+                    "state": "error",
+                    "detail": "Speech service unavailable; retry shortly",
+                },
+                "synthesis": {"state": "error"},
+            }
+        return {"web": "ready", "database": "ready", **speech}
+
+    @app.post("/api/speech/retry")
+    async def retry():
+        try:
+            async with httpx.AsyncClient(timeout=5) as c:
+                return (await c.post(SPEECH + "/retry")).json()
+        except httpx.HTTPError as ex:
+            raise HTTPException(503, "Speech service unavailable") from ex
+
+    @app.get("/api/classroom")
+    def classroom():
+        return {
+            **store.classroom(),
+            "menus": MENUS,
+            "alphabets": {
+                k: [{"literal": v, "label": inspect_text(v)} for v in vs]
+                for k, vs in ALPHABETS.items()
+            },
+            "demoPassword": None
+            if os.environ.get("APNI_TEACHER_PASSWORD")
+            else "demo-kalam",
+        }
+
+    @app.post("/api/drafts")
+    def draft(body: dict):
+        return enrich(store.draft(body["pupilId"], body["assignmentId"]))
+
+    @app.get("/api/drafts/{id}")
+    def get(id: str):
+        return enrich(store.get(id))
+
+    @app.post("/api/drafts/{id}/turns")
+    def turn(id: str, body: dict):
+        return enrich(store.turn(id, body))
+
+    @app.put("/api/drafts/{id}/submissions/{submission_id}")
+    def submit(id: str, submission_id: str, body: dict):
+        return store.submit(id, submission_id, body)
+
+    @app.put("/api/drafts/{id}/audio/{jobid}")
+    async def upload(id: str, jobid: str, request: Request):
+        if len(jobid) > 100:
+            raise HTTPException(422, "jobId too long")
+        if int(request.headers.get("content-length", "0")) > 5 * 1024 * 1024:
+            raise HTTPException(413, "5 MiB limit")
+        binding = {
+            "purpose": request.headers.get("x-purpose"),
+            "nonce": request.headers.get("x-nonce"),
+            "baseTurnSeq": int(request.headers.get("x-turn-seq", "-1")),
+        }
+        # Bounded even when requests omit Content-Length.
+        chunks = []
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > 5 * 1024 * 1024:
+                raise HTTPException(413, "5 MiB limit")
+            chunks.append(chunk)
+        j = store.upload(id, jobid, binding, b"".join(chunks))
+        pool.submit(process, jobid)
+        return JSONResponse(j, status_code=202)
+
+    @app.get("/api/drafts/{id}/audio/{jobid}")
+    def job(id: str, jobid: str):
+        return store.job(id, jobid)
+
+    @app.delete("/api/drafts/{id}/audio/{jobid}")
+    def cancel(id: str, jobid: str):
+        return store.cancel_job(id, jobid)
+
+    async def speak(text):
+        try:
+            async with httpx.AsyncClient(timeout=95) as c:
+                r = await c.post(SPEECH + "/synthesize", json={"text": text})
+            r.raise_for_status()
+            return Response(r.content, media_type="audio/wav")
+        except httpx.HTTPError as ex:
+            raise HTTPException(
+                503, "पढ़ने की आवाज़ उपलब्ध नहीं है। फिर सुनें या स्क्रीन रीडर मोड चुनें।"
+            ) from ex
+
+    @app.get("/api/read/{id}/{segmentid}")
+    async def read(id: str, segmentid: str):
+        d = store.get(id)
+        segment = next((s for s in d["speech"] if s["id"] == segmentid), None)
+        if not segment:
+            raise HTTPException(409, "Segment changed; repeat read-back")
+        return await speak(segment["text"])
+
+    @app.get("/api/picker/read")
+    async def read_picker(pupil: str | None = None):
+        cl = store.classroom()
+        options = (
+            cl["pupils"]
+            if not pupil
+            else [a for a in cl["assignments"] if pupil in a["pupils"]]
+        )
+        return await speak(
+            ("विद्यार्थी का नंबर बोलिए। " if not pupil else "काम का नंबर बोलिए। ")
+            + " । ".join(
+                f"{i}. {x.get('name', x.get('title'))}"
+                for i, x in enumerate(options, 1)
+            )
+        )
+
+    @app.post("/api/picker/audio")
+    async def picker_audio(request: Request):
+        from .audio import validate_wav
+
+        data = await request.body()
+        try:
+            validate_wav(data)
+        except ValueError as ex:
+            raise HTTPException(422, str(ex)) from ex
+        try:
+            async with httpx.AsyncClient(timeout=150) as c:
+                r = await c.post(SPEECH + "/transcribe", content=data)
+            r.raise_for_status()
+            result = r.json()
+            return {"number": number(result["text"]), "raw": result["raw"]}
+        except httpx.HTTPError as ex:
+            raise HTTPException(503, "बोला नंबर समझ नहीं आया। फिर बोलें या नंबर चुनें।") from ex
+
+    @app.post("/api/teacher/login")
+    def login(body: dict, request: Request, response: Response):
+        if not hmac.compare_digest(
+            str(body.get("password", "")).encode("utf8"), password.encode("utf8")
+        ):
+            raise HTTPException(401, "पासवर्ड सही नहीं है")
+        token = secrets.token_urlsafe(32)
+        with store.transaction() as c:
+            c.execute("DELETE FROM sessions WHERE expires<?", (time.time(),))
+            c.execute(
+                "INSERT INTO sessions VALUES (?,?)",
+                (hashlib.sha256(token.encode()).hexdigest(), time.time() + 12 * 3600),
+            )
+        response.set_cookie(
+            "teacher",
+            token,
+            httponly=True,
+            samesite="strict",
+            secure=request.url.scheme == "https",
+            max_age=43200,
+        )
+        return {"ok": True}
+
+    @app.post("/api/teacher/logout")
+    def logout(request: Request, response: Response):
+        with store.transaction() as c:
+            c.execute(
+                "DELETE FROM sessions WHERE token=?",
+                (
+                    hashlib.sha256(
+                        request.cookies.get("teacher", "").encode()
+                    ).hexdigest(),
+                ),
+            )
+        response.delete_cookie("teacher")
+        return {"ok": True}
+
+    @app.get("/api/teacher/classroom")
+    def teacher_classroom(request: Request):
+        teacher(request)
+        return store.classroom()
+
+    @app.get("/api/teacher/submissions")
+    def inbox(request: Request):
+        teacher(request)
+        return store.submissions()
+
+    @app.get("/api/teacher/assignments")
+    def assignments(request: Request):
+        teacher(request)
+        return store.classroom()["assignments"]
+
+    @app.get("/api/teacher/pupils")
+    def pupils(request: Request):
+        teacher(request)
+        return store.classroom()["pupils"]
+
+    @app.post("/api/teacher/pupils")
+    def new_pupil(body: dict, request: Request):
+        teacher(request)
+        return store.pupil(body)
+
+    @app.post("/api/teacher/assignments")
+    def new_assignment(body: dict, request: Request):
+        teacher(request)
+        return store.assignment(body)
+
+    @app.get("/teacher/print/{id}", response_class=HTMLResponse)
+    def print_answer(id: str, request: Request):
+        teacher(request)
+        s = store.submission(id)
+        snap = s["snapshot"]
+
+        def esc(value):
+            return html.escape(str(value))
+
+        sections = []
+        for i, q in enumerate(snap["questions"], 1):
+            answer = "\n".join(x["text"] for x in q["sentences"]) or "— उत्तर खाली —"
+            sections.append(
+                f'<section><h2>{i}. {esc(q["text"])}</h2><p class="answer">{esc(answer)}</p></section>'
+            )
+        dt = (
+            datetime.fromisoformat(s["createdAt"])
+            .astimezone(ZoneInfo("Asia/Kolkata"))
+            .strftime("%d %b %Y, %I:%M %p IST")
+        )
+        return (
+            '<!doctype html><html lang="hi"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>उत्तर की प्रति</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/print.css"><script src="/print.js" defer></script><main class="paper"><nav><a href="/teacher">इनबॉक्स</a> <button id="print">प्रिंट / PDF</button></nav><h1>'
+            + esc(snap["assignment"]["title"])
+            + "</h1><p>"
+            + esc(snap["pupil"]["name"])
+            + " · कक्षा "
+            + esc(snap["pupil"]["class"])
+            + " · "
+            + esc(dt)
+            + "</p><p>रसीद "
+            + esc(s["receipt"])
+            + " · संशोधन "
+            + str(s["contentRevision"])
+            + "</p>"
+            + "".join(sections)
+            + "<footer>विद्यार्थी के स्वीकृत उत्तर · प्रति का SHA-256: <small>"
+            + esc(s["sha256"])
+            + "</small></footer></main></html>"
+        )
+
+    @app.get("/")
+    def root():
+        return FileResponse(WEB / "index.html")
+
+    @app.get("/teacher")
+    def teacher_page():
+        return FileResponse(WEB / "teacher.html")
+
+    app.mount("/", StaticFiles(directory=WEB), name="static")
+    return app
+
+
+app = create_app()

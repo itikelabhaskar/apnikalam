@@ -1,0 +1,65 @@
+name: apni-kalam-megalodon
+services:
+  web:
+    build: { context: ., target: runtime }
+    ports: ["${APNI_BIND:-0.0.0.0}:${APNI_PORT:-8080}:8000"]
+    command:
+      [
+        "uvicorn",
+        "server.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--workers",
+        "1",
+      ]
+    environment:
+      APNI_DB: /data/classroom.db
+      SPEECH_URL: http://speech:8001
+      APNI_TEACHER_PASSWORD: ${APNI_TEACHER_PASSWORD:-}
+    volumes: ["classroom:/data"]
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+  speech:
+    build: { context: ., target: runtime }
+    command:
+      [
+        "uvicorn",
+        "server.speech:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8001",
+        "--workers",
+        "1",
+      ]
+    volumes: ["models:/models"]
+    environment: { MODEL_CACHE: /models, ASR_THREADS: "4" }
+    restart: unless-stopped
+  test:
+    profiles: [test]
+    build: { context: ., target: test }
+    network_mode: service:web
+    environment:
+      {
+        APNI_DB: /tmp/tests/classroom.db,
+        SPEECH_URL: "http://speech:8001",
+        APP_URL: "http://localhost:8000",
+        INSECURE_APP_URL: "http://web:8000",
+      }
+    command: ["pytest", "-q"]
+    shm_size: 1gb
+volumes:
+  classroom:
+  models:
