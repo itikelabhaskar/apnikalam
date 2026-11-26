@@ -74,10 +74,10 @@ def number(s):
 
 def command(s, bare=False):
     literal = normal(s).strip(' ,।.!?;:—-"“”')
-    if not bare:
-        m = re.match(r"^(?:कलम|क़लम|kalam)[\s,।:]+(.+)$", literal, re.I)
-        if not m:
-            return None
+    m = re.match(r"^(?:कलम|क़लम|kalam)[\s,।:]+(.+)$", literal, re.I)
+    if not bare and not m:
+        return None
+    if m:
         literal = m[1].strip()
     s = comparison(literal)
     for item in MENUS["commands"]:

@@ -33,7 +33,9 @@ def test_offline_cancelled_recovery_never_creates_proposal():
         page.get_by_label("स्क्रीन रीडर से सुनें").check()
         page.get_by_role("button", name="शुरू करें", exact=True).click()
         page.get_by_role("button", name="2. रवि", exact=True).click()
-        page.get_by_role("button", name="2. मेरे गाँव की बात", exact=True).click()
+        page.get_by_role(
+            "button", name="2. मेरे गाँव की बात · संस्करण 1", exact=True
+        ).click()
         page.get_by_role("button", name="रद्द करो", exact=True).click()
         expect(page.locator("#mode-label")).to_have_text("आपकी बारी")
         d = page.request.post(
@@ -113,7 +115,9 @@ def test_insecure_http_keeps_keyboard_fallback_functional():
         page.get_by_label("स्क्रीन रीडर से सुनें").check()
         page.get_by_role("button", name="शुरू करें", exact=True).click()
         page.get_by_role("button", name="1. आशा", exact=True).click()
-        page.get_by_role("button", name="1. हमारे आसपास का विज्ञान", exact=True).click()
+        page.get_by_role(
+            "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
+        ).click()
         page.get_by_role("button", name="रद्द करो", exact=True).click()
         page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
         page.get_by_label("कीबोर्ड से वाक्य").fill("माइक के बिना भी मेरे शब्द")
@@ -160,7 +164,9 @@ def test_stop_while_readback_ack_is_pending_does_not_reopen_capture():
         page.goto(os.getenv("APP_URL", "http://localhost:8080"))
         page.get_by_role("button", name="शुरू करें", exact=True).click()
         page.get_by_role("button", name="1. आशा", exact=True).click()
-        page.get_by_role("button", name="1. हमारे आसपास का विज्ञान", exact=True).click()
+        page.get_by_role(
+            "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
+        ).click()
         page.get_by_role("button", name="रद्द करो", exact=True).click()
         page.get_by_role("button", name="रोकें (Esc)", exact=True).click()
 
@@ -226,7 +232,9 @@ def test_app_narration_opens_next_turn_after_readback_and_save():
         )
         page.get_by_role("button", name="रोकें", exact=True).click()
         page.get_by_role("button", name="1. आशा", exact=True).click()
-        page.get_by_role("button", name="1. हमारे आसपास का विज्ञान", exact=True).click()
+        page.get_by_role(
+            "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
+        ).click()
         page.get_by_role("button", name="रद्द करो", exact=True).click()
         page.get_by_role("button", name="रोकें (Esc)", exact=True).click()
         page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
@@ -263,7 +271,9 @@ def test_conflict_requires_readback_in_this_tab():
         page.get_by_label("स्क्रीन रीडर से सुनें").check()
         page.get_by_role("button", name="शुरू करें", exact=True).click()
         page.get_by_role("button", name="1. आशा", exact=True).click()
-        page.get_by_role("button", name="1. हमारे आसपास का विज्ञान", exact=True).click()
+        page.get_by_role(
+            "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
+        ).click()
         page.get_by_role("button", name="रद्द करो", exact=True).click()
         expect(page.locator("#mode-label")).to_have_text("आपकी बारी")
         d = page.request.post(
@@ -341,7 +351,7 @@ def test_keyboard_entry_and_responsive_width(tmp_path):
             page.keyboard.press("Tab")
             if (
                 page.evaluate("document.activeElement.textContent")
-                == "1. हमारे आसपास का विज्ञान"
+                == "1. हमारे आसपास का विज्ञान · संस्करण 1"
             ):
                 break
         else:
@@ -426,7 +436,9 @@ def test_stop_resume_restarts_only_current_segment(tmp_path):
         page.goto(os.getenv("APP_URL", "http://localhost:8080"))
         page.get_by_role("button", name="शुरू करें", exact=True).click()
         page.get_by_role("button", name="1. आशा", exact=True).click()
-        page.get_by_role("button", name="1. हमारे आसपास का विज्ञान", exact=True).click()
+        page.get_by_role(
+            "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
+        ).click()
         page.get_by_role("button", name="रद्द करो", exact=True).click()
         page.wait_for_timeout(1600)
         page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
@@ -467,7 +479,9 @@ def test_pupil_teacher_keyboard_flow():
         page.get_by_label("स्क्रीन रीडर से सुनें").check()
         page.get_by_role("button", name="शुरू करें", exact=True).click()
         page.get_by_role("button", name="1. आशा", exact=True).click()
-        page.get_by_role("button", name="1. हमारे आसपास का विज्ञान", exact=True).click()
+        page.get_by_role(
+            "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
+        ).click()
         page.get_by_role("button", name="रद्द करो", exact=True).click()
         expect(page.locator("#mode-label")).to_have_text("आपकी बारी")
         page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
@@ -544,7 +558,9 @@ def test_lost_ack_replays_single_outbox_without_duplicate():
         page.get_by_label("स्क्रीन रीडर से सुनें").check()
         page.get_by_role("button", name="शुरू करें", exact=True).click()
         page.get_by_role("button", name="2. रवि", exact=True).click()
-        page.get_by_role("button", name="2. मेरे गाँव की बात", exact=True).click()
+        page.get_by_role(
+            "button", name="2. मेरे गाँव की बात · संस्करण 1", exact=True
+        ).click()
         page.get_by_role("button", name="रद्द करो", exact=True).click()
         expect(page.locator("#mode-label")).to_have_text("आपकी बारी")
         page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
@@ -621,7 +637,9 @@ def test_real_asr_through_audio_worklet_with_synthetic_microphone(tmp_path):
         page.get_by_label("स्क्रीन रीडर से सुनें").check()
         page.get_by_role("button", name="शुरू करें", exact=True).click()
         page.get_by_role("button", name="2. रवि", exact=True).click()
-        page.get_by_role("button", name="1. हमारे आसपास का विज्ञान", exact=True).click()
+        page.get_by_role(
+            "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
+        ).click()
         page.get_by_role("button", name="रद्द करो", exact=True).click()
         expect(page.locator("#mode-label")).to_have_text("आपकी बारी")
         page.get_by_role("button", name="माइक खोलें", exact=True).click()

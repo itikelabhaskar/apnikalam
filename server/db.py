@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 from .turns import (
     Conflict,
+    Refusal,
     canonical,
     uid,
     initial,
@@ -18,6 +19,7 @@ from .turns import (
     say,
     fresh,
     CAPTURE_PURPOSES,
+    reprompt,
 )
 from .words import normal
 
@@ -66,12 +68,38 @@ class Store:
             c.execute("BEGIN IMMEDIATE")
             yield c
 
-    def classroom(self):
+    def classroom(self, pupil=None):
         with self.connection() as c:
-            return {
+            result = {
                 t: [json.loads(r["data"]) for r in c.execute(f"SELECT data FROM {t}")]
                 for t in ["pupils", "assignments"]
             }
+            if pupil:
+                choices = [a for a in result["assignments"] if pupil in a["pupils"]]
+                latest = {}
+                for a in choices:
+                    latest[a["family"]] = max(latest.get(a["family"], 0), a["version"])
+                existing = {
+                    r["assignment_id"]
+                    for r in c.execute(
+                        "SELECT assignment_id FROM drafts WHERE pupil_id=?", (pupil,)
+                    )
+                }
+                family_order = {
+                    family: i
+                    for i, family in enumerate(
+                        dict.fromkeys(a["family"] for a in choices)
+                    )
+                }
+                result["assignments"] = sorted(
+                    [
+                        a
+                        for a in choices
+                        if a["version"] == latest[a["family"]] or a["id"] in existing
+                    ],
+                    key=lambda a: (family_order[a["family"]], -a["version"], a["id"]),
+                )
+            return result
 
     def draft(self, pupil, assignment):
         with self.transaction() as c:
@@ -174,7 +202,16 @@ class Store:
                         "provenance": "recovered recognition",
                     }
                 else:
-                    action = interpret(d, j["text"], j["purpose"])
+                    try:
+                        action = interpret(d, j["text"], j["purpose"])
+                    except (
+                        Conflict,
+                        ValueError,
+                        KeyError,
+                        TypeError,
+                        IndexError,
+                    ) as ex:
+                        action = {"action": "reprompt", "reason": str(ex)}
                 if action["action"] in ["text", "replace"]:
                     action["raw"] = j["raw"]
                 elif action["action"] == "one_replace_apply":
@@ -201,8 +238,13 @@ class Store:
             else:
                 try:
                     d = reduce(d, action)
-                except (ValueError, KeyError, TypeError, IndexError) as ex:
-                    raise Conflict(str(ex)) from ex
+                except (Conflict, ValueError, KeyError, TypeError, IndexError) as ex:
+                    if action["action"] in ["confirm", "readback_done"]:
+                        raise Conflict(str(ex)) from ex
+                    if e["action"] == "apply_audio":
+                        d = reprompt(d, str(ex))
+                    else:
+                        raise Refusal(str(ex)) from ex
             d["turnSeq"] += 1
             self._put(c, d)
             self._record(c, id, e, d)
@@ -353,7 +395,7 @@ class Store:
         try:
             metrics = validate_wav(audio)
         except ValueError as ex:
-            raise Conflict(str(ex)) from ex
+            raise Refusal(str(ex)) from ex
         sha = hashlib.sha256(audio).hexdigest()
         with self.transaction() as c:
             row = c.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
@@ -375,6 +417,12 @@ class Store:
                 if j["status"] not in ["interrupted", "failed"]:
                     return j
             d = self._get(c, id)
+            if row and (
+                j["contentRevision"] != d["contentRevision"]
+                or j["target"] != self.audio_target(d)
+                or j["question"] != d["question"]
+            ):
+                raise Conflict("रिकॉर्डिंग का पुराना प्रश्न या पाठ बदल गया। फिर रिकॉर्ड करें।")
             purpose = binding.get("purpose")
             if purpose not in [
                 "dictation",
@@ -401,6 +449,7 @@ class Store:
             )
             if active_count >= 2:
                 raise Capacity("आवाज़ की दो क्रियाएँ चल रही हैं। थोड़ी देर बाद फिर बोलें।")
+            original = j if row else None
             j = {
                 "id": job_id,
                 "draftId": id,
@@ -413,6 +462,9 @@ class Store:
                 "applied": False,
                 "metrics": metrics,
             }
+            if original:
+                for key in ["contentRevision", "target", "question"]:
+                    j[key] = original[key]
             c.execute(
                 "INSERT OR REPLACE INTO jobs VALUES (?,?,?,?)",
                 (job_id, id, canonical(j), audio),

@@ -13,7 +13,7 @@ import httpx
 from fastapi import FastAPI, Request, HTTPException, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from .db import Store, Conflict, Capacity
+from .db import Store, Conflict, Capacity, Refusal
 from .turns import target, CAPTURE_PURPOSES
 from .words import MENUS, tokens, ALPHABETS, inspect_text, number
 
@@ -89,7 +89,11 @@ def create_app(path=None):
     async def conflict(request, ex):
         return JSONResponse(
             {"detail": str(ex)},
-            status_code=429 if isinstance(ex, Capacity) else 409,
+            status_code=429
+            if isinstance(ex, Capacity)
+            else 422
+            if isinstance(ex, Refusal)
+            else 409,
             headers={"Retry-After": "3"} if isinstance(ex, Capacity) else None,
         )
 
@@ -119,9 +123,9 @@ def create_app(path=None):
             raise HTTPException(503, "Speech service unavailable") from ex
 
     @app.get("/api/classroom")
-    def classroom():
+    def classroom(pupil: str | None = None):
         return {
-            **store.classroom(),
+            **store.classroom(pupil),
             "menus": MENUS,
             "alphabets": {
                 k: [{"literal": v, "label": inspect_text(v)} for v in vs]
@@ -199,20 +203,32 @@ def create_app(path=None):
         return await speak(segment["text"])
 
     @app.get("/api/picker/read")
-    async def read_picker(pupil: str | None = None):
-        cl = store.classroom()
+    async def read_picker(pupil: str | None = None, ids: str | None = None):
+        cl = store.classroom(pupil)
         options = (
             cl["pupils"]
             if not pupil
             else [a for a in cl["assignments"] if pupil in a["pupils"]]
         )
+        if ids is not None:
+            available = {x["id"]: x for x in options}
+            selected = ids.split(",")
+            if any(id not in available for id in selected):
+                raise HTTPException(409, "सूची बदली। सूची फिर सुनें।")
+            options = [available[id] for id in selected]
         return await speak(
             ("विद्यार्थी का नंबर बोलिए। " if not pupil else "काम का नंबर बोलिए। ")
             + " । ".join(
-                f"{i}. {x.get('name', x.get('title'))}"
+                f"{i}. {x['name'] if not pupil else x['title'] + '। संस्करण ' + str(x['version'])}"
                 for i, x in enumerate(options, 1)
             )
         )
+
+    @app.get("/api/notice")
+    async def read_notice(text: str):
+        if not 1 <= len(text) <= 500:
+            raise HTTPException(422, "छोटा संदेश चाहिए")
+        return await speak(text)
 
     @app.post("/api/picker/audio")
     async def picker_audio(request: Request):

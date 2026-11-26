@@ -20,15 +20,17 @@ export class AudioEngine {
       throw new Error(
         "इस ब्राउज़र में माइक उपलब्ध नहीं है। Chrome में localhost खोलें।",
       );
-    if (this.stream?.getAudioTracks()[0]?.readyState === "live") return;
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
+    if (this.stream?.getAudioTracks()[0]?.readyState === "live" && this.node)
+      return;
+    if (this.stream?.getAudioTracks()[0]?.readyState !== "live")
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
     if (!this.workletLoaded) {
       await this.ctx.audioWorklet.addModule("/pcm-worklet.js");
       this.workletLoaded = true;
@@ -49,7 +51,14 @@ export class AudioEngine {
     if (!this.ctx) return;
     const o = this.ctx.createOscillator(),
       g = this.ctx.createGain();
-    o.frequency.value = kind === "open" ? 880 : kind === "error" ? 220 : 550;
+    o.frequency.value =
+      kind === "open"
+        ? 880
+        : kind === "error"
+          ? 220
+          : kind === "closed"
+            ? 330
+            : 550;
     g.gain.setValueAtTime(0.08, this.ctx.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.12);
     o.connect(g).connect(this.ctx.destination);
@@ -116,7 +125,11 @@ export class AudioEngine {
   async capture(purpose) {
     this.stop();
     const token = ++this.captureToken;
-    if (!this.stream || this.stream.getAudioTracks()[0].readyState !== "live")
+    if (
+      !this.node ||
+      !this.stream ||
+      this.stream.getAudioTracks()[0].readyState !== "live"
+    )
       await this.permission();
     await this.ctx.resume();
     await this.guard();
@@ -183,6 +196,7 @@ export class AudioEngine {
     this.capturePromise = null;
     this.status("माइक बंद है।");
     if (!this.heard) {
+      this.cue("closed");
       p.resolve(null);
       return;
     }

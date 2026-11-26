@@ -162,7 +162,7 @@ def test_assignment_version_and_question_navigation(store):
         turn(store, d, "previous_question")
 
 
-def test_rejected_saved_edit_redictates_same_target_and_invalid_confirm(store):
+def test_rejected_saved_edit_retries_the_same_span_and_invalid_confirm(store):
     d = draft(store)
     with pytest.raises(Conflict):
         turn(store, d, "confirm", yes=True)
@@ -179,9 +179,9 @@ def test_rejected_saved_edit_redictates_same_target_and_invalid_confirm(store):
         replyNonce=d["proposal"]["replyNonce"],
         yes=False,
     )
-    d = approve(store, turn(store, d, "text", text="पूरा नया वाक्य"))
+    d = approve(store, turn(store, d, "text", text="सही"))
     assert len(d["sentences"]) == 1 and d["sentences"][0]["id"] == original
-    assert d["sentences"][0]["text"] == "पूरा नया वाक्य"
+    assert d["sentences"][0]["text"] == "सही वाक्य"
 
 
 def test_lexical_distinctions_and_ambiguous_duplicate(store):

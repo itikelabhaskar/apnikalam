@@ -56,16 +56,18 @@ assert(
 // Stop while an asynchronous playback/permission guard is pending must prevent
 // a late gate opening, even before a capture promise has been installed.
 engine.stream = { getAudioTracks: () => [{ readyState: "live" }] };
+engine.node = {}; // This case has an already configured worklet; retry is tested separately.
 engine.ctx.resume = async () => {};
 let releaseGuard;
 engine.guard = () => new Promise((r) => (releaseGuard = r));
-let playbackStopped=false;engine.source={stop:()=>playbackStopped=true};
+let playbackStopped = false;
+engine.source = { stop: () => (playbackStopped = true) };
 const waiting = engine.capture("dictation").then(
   () => "completed",
   () => "aborted",
 );
 await Promise.resolve();
-assert(playbackStopped,'opening capture first stops any current app playback');
+assert(playbackStopped, "opening capture first stops any current app playback");
 engine.cancelCapture();
 releaseGuard();
 const outcome = await Promise.race([

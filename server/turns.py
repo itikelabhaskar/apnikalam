@@ -25,6 +25,10 @@ class Conflict(Exception):
     pass
 
 
+class Refusal(Conflict):
+    """A current, valid turn whose requested operation is unavailable."""
+
+
 CAPTURE_PURPOSES = {
     "idle": "dictation",
     "rejected": "dictation",
@@ -219,6 +223,7 @@ def apply_content(d):
         d["sentences"].append(
             {"id": uid(), "question": d["question"], "text": p["text"]}
         )
+        d["targetId"] = None
     d["contentRevision"] += 1
     d["receipt"] = None  # Previous immutable receipts remain in the teacher inbox.
     d["revisions"].append(
@@ -300,6 +305,25 @@ def literal_text(s):
     return s
 
 
+def reprompt(d, reason):
+    d = copy.deepcopy(d)
+    fresh(d)
+    if d["mode"] in ["reading_back", "awaiting_reply"] and d["proposal"]:
+        d["mode"] = "reading_back"
+        narrate(d)
+    elif d["mode"] in ["words", "sentences", "glossary", "spelling"]:
+        menu_speech(d)
+    elif d["mode"] == "replacement":
+        say(d, "चुने हुए स्थान के लिए नया शब्द बोलिए। या कलम सूची, या कलम अक्षर से लिखो कहिए।")
+    else:
+        say(d, question(d)["text"], "अपना वाक्य फिर बोलिए।")
+    if reason:
+        d["speech"] = [
+            {"id": hashlib.sha256(reason.encode()).hexdigest(), "text": reason}
+        ] + d["speech"]
+    return d
+
+
 def reduce(d, e):
     d = copy.deepcopy(d)
     d.pop("switch", None)
@@ -310,9 +334,34 @@ def reduce(d, e):
         if d["proposal"]:
             d["mode"] = "reading_back"
             narrate(d)
+            identity = f"{d['pupil']['name']}। {d['assignment']['title']}। संस्करण {d['assignment']['version']}। काम फिर खुला।"
+            d["speech"] = [
+                {"id": hashlib.sha256(identity.encode()).hexdigest(), "text": identity}
+            ] + d["speech"]
         else:
-            say(d, "काम फिर खुला।", question(d)["text"])
+            say(
+                d,
+                f"{d['pupil']['name']}। {d['assignment']['title']}। संस्करण {d['assignment']['version']}। काम फिर खुला।",
+                question(d)["text"],
+            )
             d["mode"] = "idle"
+    elif a == "reprompt":
+        return reprompt(
+            d, normal(e.get("reason", "यह जवाब नहीं लिया गया। फिर प्रयास करें।"))[:500]
+        )
+    elif a == "input_failed":
+        if d["mode"] == "awaiting_reply" and d["proposal"]:
+            p = d["proposal"]
+            return reduce(
+                d,
+                {
+                    "action": "confirm",
+                    "proposalId": p["id"],
+                    "replyNonce": p["replyNonce"],
+                    "yes": None,
+                },
+            )
+        return reprompt(d, "आवाज़ समझ नहीं आई। फिर प्रयास करें।")
     elif a == "readback_done":
         p = d["proposal"]
         if (
@@ -338,7 +387,12 @@ def reduce(d, e):
                 d["mode"] = "reading_back"
                 fresh(d)
                 narrate(d)
-            elif p["kind"] in ["save", "replace"]:
+            elif p["kind"] == "replace":
+                d["proposal"] = None
+                d["mode"] = "replacement"
+                fresh(d)
+                say(d, "सुधार नहीं सहेजा। चुने हुए स्थान के लिए नया शब्द बोलिए।")
+            elif p["kind"] == "save":
                 d["mode"] = "rejected"
                 fresh(d)
                 say(d, "फिर बोलिए या कलम शब्द चुनो कहिए। लंबित पाठ अभी सहेजा नहीं गया।")
@@ -372,6 +426,10 @@ def reduce(d, e):
         if a == "back" and d["mode"] in ["glossary", "spelling"]:
             d["mode"] = "replacement"
             say(d, "नया शब्द बोलिए।")
+        elif a == "back" and d["proposal"]:
+            d["mode"] = "reading_back"
+            fresh(d)
+            narrate(d)
         else:
             d["proposal"] = None
             d["selection"] = None
@@ -538,6 +596,7 @@ def reduce(d, e):
         if not 0 <= n < len(d["assignment"]["questions"]):
             raise Conflict("इस दिशा में प्रश्न नहीं है")
         d["question"] = n
+        d["mode"] = "idle"
         d["targetId"] = None
         d["selection"] = None
         fresh(d)
@@ -565,7 +624,9 @@ def reduce(d, e):
         menu_speech(d)
         fresh(d)
     elif a == "repeat":
-        if d["proposal"]:
+        if d["mode"] in ["words", "sentences", "glossary", "spelling", "replacement"]:
+            return reprompt(d, "")
+        elif d["proposal"]:
             d["mode"] = "reading_back"
             fresh(d)
             narrate(d)
@@ -580,11 +641,25 @@ def reduce(d, e):
         say(d, "विद्यार्थी और काम चुनने के लिए शुरुआत पर लौटें।")
     else:
         raise Conflict("यह क्रिया उपलब्ध नहीं है")
-    if a in ["inspect", "help", "read_question"] and d["proposal"]:
+    if (
+        a in ["inspect", "help", "read_question"]
+        and d["proposal"]
+        and d["mode"] in ["reading_back", "awaiting_reply", "rejected"]
+    ):
         auxiliary = d["speech"]
         d["mode"] = "reading_back"
         fresh(d)
         narrate(d)
+        d["speech"] = auxiliary + d["speech"]
+    elif a in ["inspect", "help", "read_question"] and d["mode"] in [
+        "words",
+        "sentences",
+        "glossary",
+        "spelling",
+        "replacement",
+    ]:
+        auxiliary = d["speech"]
+        d = reprompt(d, "")
         d["speech"] = auxiliary + d["speech"]
     return d
 

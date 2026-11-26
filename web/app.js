@@ -9,6 +9,7 @@ let classroom,
   offline = false,
   pupil = null,
   pickerMode = "pupil",
+  pickerOptions = [],
   activeJob = null,
   captureEpoch = 0,
   playEpoch = 0,
@@ -32,8 +33,24 @@ try {
     localStorage.getItem("apni-narration") === "screen-reader";
 } catch {}
 function notice(text = "") {
+  $("notice").setAttribute("role", "status");
+  $("notice").setAttribute("aria-live", sr() ? "polite" : "off");
   $("notice").textContent = text;
   if (text) audio.cue("error");
+}
+async function speakNotice(text) {
+  notice(text);
+  if (sr() || !audio.ctx || offline) return;
+  if (!activeJob) captureEpoch++;
+  playEpoch++;
+  audio.stop();
+  try {
+    await audio.play(
+      "/api/notice?text=" + encodeURIComponent(text.slice(0, 500)),
+    );
+  } catch {
+    /* The visible/SR notice remains if synthesis is unavailable. */
+  }
 }
 function node(tag, text, attrs = {}) {
   const n = document.createElement(tag);
@@ -50,7 +67,7 @@ async function run(fn) {
   try {
     await fn();
   } catch (e) {
-    if (e.name !== "AbortError") notice(permissionMessage(e));
+    if (e.name !== "AbortError") await speakNotice(permissionMessage(e));
   }
 }
 async function api(url, options = {}) {
@@ -280,6 +297,7 @@ async function act(action, extra = {}, present = true) {
   busy = true;
   lockControls();
   record = { ...record, draftId: draft.id, event: payload };
+  let refusal = null;
   try {
     await persist();
     draft = await api(
@@ -290,14 +308,20 @@ async function act(action, extra = {}, present = true) {
       draft = await api("/api/drafts/" + draft.id);
       reviewBlocked = Boolean(draft.proposal);
     }
-    if (draft.mode === "reading_back" || !draft.proposal) reviewBlocked = false;
+    if (draft.mode !== "awaiting_reply" || !draft.proposal)
+      reviewBlocked = false;
     record.state = draft;
     record.event = null;
     await persist();
     notice();
     render();
   } catch (e) {
-    if (e.status === 409) {
+    if (e.status === 422) {
+      record.event = null;
+      await persist();
+      draft = await api("/api/drafts/" + record.draftId);
+      refusal = e.message;
+    } else if (e.status === 409) {
       record.event = null;
       await persist();
       draft = await api("/api/drafts/" + record.draftId);
@@ -305,11 +329,15 @@ async function act(action, extra = {}, present = true) {
       render();
       notice(e.message + " फिर सुनें चुनें।");
     }
-    throw e;
+    if (!refusal) {
+      if (record.event) $("reconnect").hidden = false;
+      throw e;
+    }
   } finally {
     busy = false;
     if (draft) render();
   }
+  if (refusal) return act("reprompt", { reason: refusal }, present);
   if (action === "switch") {
     draft = null;
     record = {};
@@ -362,6 +390,8 @@ async function choosePupil(p) {
   await showPicker("assignment");
 }
 async function chooseAssignment(a) {
+  if (record.audio || record.event || activeJob)
+    throw new Error("पहले पिछला काम खोलें। रिकॉर्डिंग या क्रिया अभी बाकी है।");
   captureEpoch++;
   audio.stop();
   draft = await api(
@@ -374,8 +404,16 @@ async function chooseAssignment(a) {
   await act("resume");
 }
 async function showPicker(mode) {
+  if (record.audio || record.event || activeJob)
+    throw new Error("पहले पिछला काम खोलें। रिकॉर्डिंग या क्रिया अभी बाकी है।");
   const epoch = ++captureEpoch;
   audio.stop();
+  const current = await api(
+    "/api/classroom" +
+      (mode === "assignment" ? "?pupil=" + encodeURIComponent(pupil.id) : ""),
+  );
+  if (epoch !== captureEpoch) return;
+  classroom = current;
   pickerMode = mode;
   $("start").hidden = true;
   $("editor").hidden = true;
@@ -387,9 +425,11 @@ async function showPicker(mode) {
     mode === "pupil"
       ? classroom.pupils
       : classroom.assignments.filter((a) => a.pupils.includes(pupil.id));
+  pickerOptions = options;
+  const label = (o) => o.name || o.title + " · संस्करण " + o.version;
   options.forEach((o, i) =>
     $("choices").append(
-      button(i + 1 + ". " + (o.name || o.title), () =>
+      button(i + 1 + ". " + label(o), () =>
         mode === "pupil" ? choosePupil(o) : chooseAssignment(o),
       ),
     ),
@@ -397,8 +437,9 @@ async function showPicker(mode) {
   if (!sr()) {
     audio.status("सूची पढ़ी जा रही है। माइक बंद है।");
     await audio.play(
-      "/api/picker/read" +
-        (mode === "assignment" ? "?pupil=" + encodeURIComponent(pupil.id) : ""),
+      "/api/picker/read?ids=" +
+        encodeURIComponent(options.map((o) => o.id).join(",")) +
+        (mode === "assignment" ? "&pupil=" + encodeURIComponent(pupil.id) : ""),
     );
     await audio.guard();
     if (epoch === captureEpoch && !$("picker").hidden && canAutoListen())
@@ -408,7 +449,7 @@ async function showPicker(mode) {
     $("announcement").textContent =
       $("picker-title").textContent +
       " । " +
-      options.map((o, i) => i + 1 + ". " + (o.name || o.title)).join(" । ");
+      options.map((o, i) => i + 1 + ". " + label(o)).join(" । ");
   }
 }
 async function listenPicker() {
@@ -423,10 +464,7 @@ async function listenPicker() {
   const result = await api("/api/picker/audio", { method: "POST", body: blob });
   if (epoch !== captureEpoch || mode !== pickerMode || $("picker").hidden)
     return;
-  const options =
-    mode === "pupil"
-      ? classroom.pupils
-      : classroom.assignments.filter((a) => a.pupils.includes(pupil.id));
+  const options = pickerOptions;
   const choice = options[result.number - 1];
   if (!choice)
     throw new Error("नंबर समझ नहीं आया। सूची फिर सुनें या नंबर चुनें।");
@@ -434,13 +472,15 @@ async function listenPicker() {
   else await chooseAssignment(choice);
 }
 async function begin() {
+  if (record.audio || record.event || activeJob)
+    throw new Error("पहले पिछला काम खोलें। रिकॉर्डिंग या क्रिया अभी बाकी है।");
   audio.unlock();
   audio.preloadOffline().catch(() => {});
   try {
     await audio.permission();
     $("permission-retry").hidden = true;
   } catch (e) {
-    notice(permissionMessage(e));
+    await speakNotice(permissionMessage(e));
     $("permission-retry").hidden = false;
   }
   await showPicker("pupil");
@@ -465,7 +505,7 @@ async function processAudio(item, recovering = false) {
       if (e.status !== 409) throw e;
     }
     if (epoch !== captureEpoch) return;
-    if (!job || ["interrupted", "failed"].includes(job.status))
+    if (!job || job.status === "interrupted")
       job = await api("/api/drafts/" + item.draftId + "/audio/" + item.jobId, {
         method: "PUT",
         headers: {
@@ -487,8 +527,13 @@ async function processAudio(item, recovering = false) {
     }
     if (epoch !== captureEpoch) return;
     if (job.status !== "ready")
-      throw new Error(
-        job.error || "रिकॉर्डिंग अधूरी है। फिर जोड़ें या रोकें चुनें।",
+      throw Object.assign(
+        new Error(
+          job.status === "failed"
+            ? "आवाज़ समझ नहीं आई। फिर प्रयास करें।"
+            : "रिकॉर्डिंग अधूरी है। फिर जोड़ें या रोकें चुनें।",
+        ),
+        { terminal: ["failed", "cancelled"].includes(job.status) },
       );
     if (!job.applied)
       await act(
@@ -499,9 +544,37 @@ async function processAudio(item, recovering = false) {
     if (epoch !== captureEpoch) return;
     record.audio = null;
     await persist();
+    if (epoch !== captureEpoch) return;
     activeJob = null;
     clearInterval(timer);
     if (!recovering) await presentState();
+  } catch (e) {
+    if (epoch !== captureEpoch) return;
+    if (!offline && (e.terminal || [409, 413, 422].includes(e.status))) {
+      record.audio = { ...item, cancelled: true };
+      await persist();
+      if (epoch !== captureEpoch) return;
+      await api("/api/drafts/" + item.draftId + "/audio/" + item.jobId, {
+        method: "DELETE",
+      });
+      if (epoch !== captureEpoch) return;
+      record.audio = null;
+      activeJob = null;
+      clearInterval(timer);
+      await persist();
+      if (epoch !== captureEpoch) return;
+      audio.status("रिकॉर्डिंग पूरी नहीं हुई। फिर प्रयास करें।");
+      await act(
+        e.status === 409 ? "reprompt" : "input_failed",
+        e.status === 409
+          ? { reason: "रिकॉर्डिंग का संदर्भ बदल गया। नया पाठ फिर सुनें।" }
+          : {},
+        !recovering,
+      );
+    } else {
+      $("reconnect").hidden = false;
+      throw e;
+    }
   } finally {
     clearInterval(timer);
     if (epoch === captureEpoch) activeJob = null;
@@ -549,6 +622,9 @@ async function listen() {
     }
     $("audio-status").textContent =
       "आवाज़ नहीं मिली। माइक बंद है। फिर बोलने के लिए माइक खोलें।";
+    await speakNotice(
+      "आवाज़ नहीं मिली। माइक बंद है। फिर बोलने के लिए माइक खोलें।",
+    );
     return;
   }
   const item = { draftId: draft.id, jobId: newId(), binding, blob };
@@ -768,7 +844,13 @@ function setup() {
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") run(stop);
   });
-  window.addEventListener("offline", () => {
+  window.addEventListener("offline", async () => {
+    try {
+      const response = await fetch("/api/health", {
+        signal: AbortSignal.timeout(2500),
+      });
+      if (response.ok) return;
+    } catch {}
     offline = true;
     audio.stop();
     $("reconnect").hidden = false;
@@ -780,5 +862,6 @@ run(async () => {
   setup();
   record = await disk.read();
   $("restore").hidden = !record.draftId;
+  $("begin").disabled = false;
   await health();
 });
