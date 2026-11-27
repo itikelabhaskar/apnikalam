@@ -137,6 +137,7 @@ def test_interrupted_audio_cannot_be_rebound_to_a_new_question(store):
 
 
 def test_pupil_assignment_versions_have_a_current_choice_and_reachable_old_draft(store):
+    draft(store)  # Old work starts while version 1 is current.
     newer = store.assignment(
         {
             "family": "a1",
@@ -147,7 +148,5 @@ def test_pupil_assignment_versions_have_a_current_choice_and_reachable_old_draft
         }
     )
     ids = [a["id"] for a in store.classroom("p1")["assignments"]]
-    assert newer["id"] in ids and "a1-v1" not in ids
-    draft(store)
-    ids = [a["id"] for a in store.classroom("p1")["assignments"]]
     assert newer["id"] in ids and "a1-v1" in ids
+    assert ids.index(newer["id"]) < ids.index("a1-v1")

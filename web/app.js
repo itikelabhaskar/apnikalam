@@ -22,6 +22,7 @@ let healthTimer;
 let recoveringFrom = null;
 let stopping = false;
 let stopSerial = 0;
+let processingTimer = null;
 const audio = new AudioEngine((s) => {
   $("audio-status").textContent = s;
   $("picker-audio-status").textContent = s;
@@ -73,7 +74,7 @@ async function run(fn) {
     if (e.name !== "AbortError") await speakNotice(permissionMessage(e));
   }
 }
-async function api(url, options = {}) {
+async function api(url, options = {}, isCurrent = () => true) {
   const started = stopSerial;
   let r;
   try {
@@ -84,7 +85,7 @@ async function api(url, options = {}) {
       };
     r = await fetch(url, options);
   } catch (e) {
-    if (started !== stopSerial || e.name === "AbortError")
+    if (!isCurrent() || started !== stopSerial || e.name === "AbortError")
       throw new DOMException("Stopped", "AbortError");
     offline = true;
     if (!sr()) audio.playOffline();
@@ -93,24 +94,29 @@ async function api(url, options = {}) {
       "सर्वर से संपर्क नहीं है। सहेजा काम सुरक्षित है। नई रिकॉर्डिंग रोक दी गई है। फिर जोड़ें चुनें।",
     );
   }
+  if (!isCurrent()) throw new DOMException("Superseded", "AbortError");
   if (!r.ok) {
     const j = await r.json().catch(() => ({ detail: r.statusText }));
+    if (!isCurrent() || started !== stopSerial)
+      throw new DOMException("Superseded", "AbortError");
     const e = new Error(
       typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail),
     );
     e.status = r.status;
     throw e;
   }
-  return r.json();
+  const result = await r.json();
+  if (!isCurrent()) throw new DOMException("Superseded", "AbortError");
+  return result;
 }
 const json = (method, body) => ({
   method,
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
-async function persist() {
+async function persist(acquire = false) {
   try {
-    await disk.save({ ...record });
+    await (acquire ? disk.acquire : disk.save)({ ...record });
   } catch (e) {
     $("reconnect").hidden = false;
     if (e.name === "OutboxBusy") throw e;
@@ -344,6 +350,7 @@ async function openPickerAfterTurn() {
   await showPicker("pupil");
 }
 async function act(action, extra = {}, present = true) {
+  const stoppedAtStart = stopSerial;
   if (busy || offline)
     throw new Error("पहले चलती क्रिया पूरी करें या कनेक्शन फिर जोड़ें।");
   if (!draft) return;
@@ -396,7 +403,7 @@ async function act(action, extra = {}, present = true) {
     record.state = draft;
     record.event = null;
     await persist();
-    notice();
+    if (stoppedAtStart === stopSerial) notice();
   } catch (e) {
     if (e.status === 422) {
       record.event = null;
@@ -408,7 +415,8 @@ async function act(action, extra = {}, present = true) {
       await persist();
       draft = await api("/api/drafts/" + record.draftId);
       reviewBlocked = true;
-      notice(e.message + " फिर सुनें चुनें।");
+      if (stoppedAtStart === stopSerial)
+        notice(e.message + " फिर सुनें चुनें।");
     }
     if (!refusal) {
       if (record.event) $("reconnect").hidden = false;
@@ -418,9 +426,10 @@ async function act(action, extra = {}, present = true) {
     busy = false;
     if (draft) {
       render();
-      focusAfterTurn(origin, action);
+      if (stoppedAtStart === stopSerial) focusAfterTurn(origin, action);
     }
   }
+  if (stoppedAtStart !== stopSerial) return draft;
   if (refusal) {
     await act("reprompt", { reason: refusal }, present);
     return null;
@@ -481,24 +490,41 @@ async function chooseAssignment(a) {
   const chosen = await api(
     "/api/drafts",
     json("POST", { pupilId: pupil.id, assignmentId: a.id }),
+    () => epoch === captureEpoch,
   );
   if (epoch !== captureEpoch) return;
   record = { draftId: chosen.id, state: chosen };
-  await persist();
+  await persist(true);
   if (epoch !== captureEpoch) return;
   draft = chosen;
   render();
   $("assignment-title").focus();
   await act("resume");
 }
-async function showPicker(mode) {
+async function showPicker(mode, requestPermission = false) {
   if (record.audio || record.event || activeJob)
     throw new Error("पहले पिछला काम खोलें। रिकॉर्डिंग या क्रिया अभी बाकी है।");
   const epoch = ++captureEpoch;
   audio.stop();
+  // Permission may wait indefinitely. Render usable choices independently,
+  // then coordinate it with the completed narration before opening capture.
+  const microphone =
+    requestPermission && !sr() && recognitionReady
+      ? audio.permission().then(
+          () => null,
+          (error) => error,
+        )
+      : null;
+  // Retire the previous menu before awaiting the new one. Its first button
+  // must not remain actionable as if it belonged to the incoming menu.
+  $("choices").replaceChildren();
+  $("picker-empty").hidden = false;
+  $("picker-empty").textContent = "सूची तैयार हो रही है…";
   const current = await api(
     "/api/classroom" +
       (mode === "assignment" ? "?pupil=" + encodeURIComponent(pupil.id) : ""),
+    {},
+    () => epoch === captureEpoch,
   );
   if (epoch !== captureEpoch) return;
   classroom = current;
@@ -540,6 +566,13 @@ async function showPicker(mode) {
         (mode === "assignment" ? "&pupil=" + encodeURIComponent(pupil.id) : ""),
     );
     await audio.guard();
+    const permissionError = microphone ? await microphone : null;
+    if (epoch !== captureEpoch || sr()) return;
+    if (permissionError) {
+      $("permission-retry").hidden = false;
+      await speakNotice(permissionMessage(permissionError));
+      return;
+    }
     if (
       options.length &&
       epoch === captureEpoch &&
@@ -566,7 +599,11 @@ async function listenPicker() {
     mode = pickerMode;
   const blob = await audio.capture("menu_reply");
   if (!blob || epoch !== captureEpoch || $("picker").hidden) return;
-  const result = await api("/api/picker/audio", { method: "POST", body: blob });
+  const result = await api(
+    "/api/picker/audio",
+    { method: "POST", body: blob },
+    () => epoch === captureEpoch && mode === pickerMode && !$("picker").hidden,
+  );
   if (epoch !== captureEpoch || mode !== pickerMode || $("picker").hidden)
     return;
   const options = pickerOptions;
@@ -582,19 +619,20 @@ async function begin() {
   try {
     audio.unlock();
     audio.preloadOffline().catch(() => {});
-    await audio.permission();
-    $("permission-retry").hidden = true;
   } catch (e) {
     if (!audio.ctx) $("sr-mode").checked = true;
-    await speakNotice(permissionMessage(e));
-    $("permission-retry").hidden = false;
+    notice(permissionMessage(e));
   }
-  await showPicker("pupil");
+  await showPicker("pupil", true);
 }
 async function processAudio(item, recovering = false) {
   const epoch = captureEpoch;
   activeJob = item.jobId;
-  const timer = setInterval(() => audio.cue("processing"), 3000);
+  const timer = setInterval(() => {
+    if (epoch === captureEpoch && activeJob === item.jobId)
+      audio.cue("processing");
+  }, 3000);
+  processingTimer = timer;
   try {
     if (item.cancelled) {
       await api("/api/drafts/" + item.draftId + "/audio/" + item.jobId, {
@@ -690,6 +728,7 @@ async function processAudio(item, recovering = false) {
     }
   } finally {
     clearInterval(timer);
+    if (processingTimer === timer) processingTimer = null;
     if (epoch === captureEpoch) activeJob = null;
   }
 }
@@ -755,6 +794,8 @@ async function listen() {
 }
 async function stop() {
   stopSerial++;
+  clearInterval(processingTimer);
+  processingTimer = null;
   pausedPlayback =
     draft?.mode === "reading_back" && segmentIndex < draft.speech.length
       ? { draftId: draft.id, turnSeq: draft.turnSeq, index: segmentIndex }
@@ -843,7 +884,27 @@ async function recover() {
       await persist();
     }
     if (stoppedAtStart !== stopSerial) return;
-    if (record.audio) await processAudio(record.audio, true);
+    if (
+      record.audio &&
+      ["confirmation", "menu_reply"].includes(record.audio.binding?.purpose)
+    ) {
+      // An existing apply acknowledgement was recovered above. Missing old
+      // replies cannot be applied after resume, so never send them to ASR.
+      const item = record.audio;
+      record.audio = { ...item, cancelled: true };
+      await persist();
+      if (stoppedAtStart !== stopSerial) return;
+      try {
+        await api("/api/drafts/" + item.draftId + "/audio/" + item.jobId, {
+          method: "DELETE",
+        });
+      } catch (error) {
+        if (error.status !== 409) throw error;
+      }
+      if (stoppedAtStart !== stopSerial) return;
+      record.audio = null;
+      await persist();
+    } else if (record.audio) await processAudio(record.audio, true);
     if (stoppedAtStart !== stopSerial) return;
     $("reconnect").hidden = true;
     await act("resume");

@@ -76,10 +76,10 @@ class Store:
                 for t in ["pupils", "assignments"]
             }
             if pupil:
-                choices = [a for a in result["assignments"] if pupil in a["pupils"]]
                 latest = {}
-                for a in choices:
+                for a in result["assignments"]:
                     latest[a["family"]] = max(latest.get(a["family"], 0), a["version"])
+                choices = [a for a in result["assignments"] if pupil in a["pupils"]]
                 existing = {
                     r["assignment_id"]
                     for r in c.execute(
@@ -116,7 +116,15 @@ class Store:
             ).fetchone()
             if row:
                 return json.loads(row["data"])
-            d = initial(uid(), json.loads(p["data"]), json.loads(a["data"]))
+            assignment_data = json.loads(a["data"])
+            for other in c.execute("SELECT data FROM assignments"):
+                candidate = json.loads(other["data"])
+                if (
+                    candidate["family"] == assignment_data["family"]
+                    and candidate["version"] > assignment_data["version"]
+                ):
+                    raise Conflict("इस काम का नया संस्करण है। आज की सूची फिर खोलें।")
+            d = initial(uid(), json.loads(p["data"]), assignment_data)
             c.execute(
                 "INSERT INTO drafts VALUES (?,?,?,?)",
                 (d["id"], pupil, assignment, canonical(d)),
@@ -161,6 +169,8 @@ class Store:
             raise Conflict("दूसरे पन्ने ने काम बदला। नया पाठ फिर सुनें।")
 
     def turn(self, id, e, *, replay_only=False):
+        if e.get("action") == "one_replace_apply":
+            raise Refusal("यह आंतरिक परिणाम सीधे भेजना स्वीकार नहीं है")
         with self.transaction() as c:
             replay = self._replay(c, id, e)
             if replay:

@@ -1,6 +1,8 @@
 const $ = (id) => document.getElementById(id);
 let classroom;
 let savingAssignment = false;
+let sessionEpoch = 0;
+let loadSerial = 0;
 function el(tag, text) {
   const n = document.createElement(tag);
   if (text) n.textContent = text;
@@ -52,8 +54,19 @@ function question(q = { text: "", glossary: [] }) {
   $("questions").append(box);
 }
 async function load() {
-  const updated = await api("/api/teacher/classroom");
-  const submissions = await api("/api/teacher/submissions");
+  const session = sessionEpoch,
+    serial = ++loadSerial;
+  const current = () => session === sessionEpoch && serial === loadSerial;
+  let updated, submissions;
+  try {
+    updated = await api("/api/teacher/classroom");
+    if (!current()) return;
+    submissions = await api("/api/teacher/submissions");
+    if (!current()) return;
+  } catch (error) {
+    if (!current()) return;
+    throw error;
+  }
   const source = $("family").value;
   const roster = new Map(
     Array.from($("pupils").querySelectorAll("input"), (c) => [
@@ -125,9 +138,14 @@ $("login-form").onsubmit = run(async () => {
   await load();
 });
 $("logout").onclick = run(async () => {
+  const session = ++sessionEpoch;
+  ++loadSerial;
   await api("/api/teacher/logout", {});
+  if (session !== sessionEpoch) return;
   $("desk").hidden = true;
   $("login").hidden = false;
+  $("inbox").replaceChildren();
+  $("password").focus();
 });
 $("refresh").onclick = run(load);
 $("add-question").onclick = () => question();

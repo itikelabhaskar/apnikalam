@@ -41,9 +41,24 @@ async function update(change) {
 }
 export function save(value) {
   return update((previous) => {
-    if ((previous.audio || previous.event) && previous.owner !== owner)
+    if (
+      (previous.owner || previous.audio || previous.event) &&
+      previous.owner !== owner
+    )
       throw new DOMException(
         "इस डिवाइस के दूसरे पन्ने पर काम बाकी है। वह पन्ना खोलें या पिछला काम फिर जोड़ें।",
+        "OutboxBusy",
+      );
+    return value;
+  });
+}
+// Only an intentional new-work selection may acquire a clean pointer.
+// Completion callbacks always use save(), including after an outbox clears.
+export function acquire(value) {
+  return update((previous) => {
+    if (previous.audio || previous.event)
+      throw new DOMException(
+        "पहले पिछला काम फिर जोड़ें। रिकॉर्डिंग या क्रिया अभी बाकी है।",
         "OutboxBusy",
       );
     return value;
