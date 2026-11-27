@@ -148,6 +148,8 @@ NAMES = {
     "ो": "ओ की मात्रा",
     "ौ": "औ की मात्रा",
     "ृ": "ऋ की मात्रा",
+    "ॅ": "ऍ की मात्रा",
+    "ॉ": "ऑ की मात्रा",
     ".": "बिंदु",
     ",": "अल्प विराम",
     "।": "पूर्ण विराम",
@@ -163,8 +165,7 @@ NAMES.update(
 )
 
 
-def inspect_text(s):
-    names = []
+def character_names(s):
     for c in s:
         if c in NAMES:
             name = NAMES[c]
@@ -176,12 +177,29 @@ def inspect_text(s):
             name = ("अंग्रेज़ी अंक " if c.isascii() else "देवनागरी अंक ") + str(int(c))
         else:
             name = u.name(c, "अनजान") + " U+" + format(ord(c), "04X")
-        names.append(name)
-    return " ; ".join(names)
+        yield name
 
 
-LETTERS = list("अआइईउऊऋएऐओऔकखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह")
-MARKS = list("ािीुूृेैोौ़्ंँः")
+def inspect_text(s):
+    return " ; ".join(character_names(s))
+
+
+def inspect_segments(s, limit=2000):
+    segment = []
+    length = 0
+    for name in character_names(s):
+        if segment and length + len(name) + 3 > limit:
+            yield " ; ".join(segment)
+            segment = []
+            length = 0
+        length += len(name) + (3 if segment else 0)
+        segment.append(name)
+    if segment:
+        yield " ; ".join(segment)
+
+
+LETTERS = list("अआइईउऊऋएऐओऔकखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहऑऍ")
+MARKS = list("ािीुूृेैोौ़्ंँःॅॉ")
 ALPHABETS = {
     "letters": LETTERS,
     "marks": MARKS,

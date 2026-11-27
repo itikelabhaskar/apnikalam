@@ -37,17 +37,20 @@
             शुरू करें दबाने पर माइक की अनुमति माँगी जाएगी। हेडसेट लगाएँ। माइक
             आपकी बारी में ही खुलेगा।
           </p>
-          <label class="check"
-            ><input
-              id="sr-mode"
-              type="checkbox"
-              aria-label="स्क्रीन रीडर से सुनें"
-            />
-            स्क्रीन रीडर से सुनें
-            <small
-              >ऐप की आवाज़ बंद; पढ़ने के बाद जवाब नियंत्रण चुनें।</small
-            ></label
-          ><button id="begin" class="primary" disabled>शुरू करें</button
+          <div id="start-settings">
+            <label id="narration-control" class="check"
+              ><input
+                id="sr-mode"
+                type="checkbox"
+                aria-label="स्क्रीन रीडर से सुनें"
+              />
+              स्क्रीन रीडर से सुनें
+              <small
+                >ऐप की आवाज़ बंद; पढ़ने के बाद जवाब नियंत्रण चुनें।</small
+              ></label
+            >
+          </div>
+          <button id="begin" class="primary" disabled>शुरू करें</button
           ><button id="restore" hidden>पिछला काम खोलें</button>
           <p class="fine">
             इस कक्षा के विद्यार्थी और काम काल्पनिक हैं। उत्तर ऐप नहीं बनाता।
@@ -55,8 +58,9 @@
         </div>
       </section>
       <section id="picker" class="card" hidden>
-        <h1 id="picker-title">विद्यार्थी चुनें</h1>
+        <h1 id="picker-title" tabindex="-1">विद्यार्थी चुनें</h1>
         <div id="choices" class="choice-list"></div>
+        <p id="picker-empty" hidden></p>
         <button id="picker-listen">नंबर बोलें</button
         ><button id="picker-repeat">सूची सुनें</button
         ><button id="picker-stop">रोकें</button
@@ -67,7 +71,7 @@
         <div class="editor-heading">
           <div>
             <p id="identity" class="eyebrow"></p>
-            <h1 id="assignment-title"></h1>
+            <h1 id="assignment-title" tabindex="-1"></h1>
           </div>
           <span id="revision" class="pill"></span>
         </div>
@@ -104,7 +108,7 @@
           <div class="writing-column">
             <section class="card">
               <div class="row spread">
-                <h2>आपकी उत्तर-पुस्तिका</h2>
+                <h2 id="answer-title" tabindex="-1">आपकी उत्तर-पुस्तिका</h2>
                 <span class="dot-label" id="mode-label">तैयार</span>
               </div>
               <div id="answers" class="answers"></div>
@@ -112,9 +116,14 @@
                 यह पन्ना आपके शब्दों का इंतज़ार कर रहा है।
               </p>
               <div id="proposal" class="proposal" hidden>
-                <p class="eyebrow" id="proposal-title">
+                <p class="eyebrow" id="proposal-title" tabindex="-1">
                   पहले सुनें · अभी सहेजा नहीं गया
                 </p>
+                <div id="proposal-before" hidden>
+                  <p class="eyebrow">पहले</p>
+                  <div id="before-text" class="literal"></div>
+                  <p class="eyebrow">अब</p>
+                </div>
                 <div id="proposal-text" class="literal"></div>
                 <div id="review-questions"></div>
                 <div class="row">
@@ -124,8 +133,12 @@
                   ><button id="no" disabled>नहीं, बदलना है</button>
                 </div>
               </div>
+              <div id="selected-span" class="menu" hidden tabindex="-1">
+                <h3>चुना हुआ पाठ</h3>
+                <div id="selected-text" class="literal"></div>
+              </div>
               <div id="menu" class="menu" hidden>
-                <h3 id="menu-title"></h3>
+                <h3 id="menu-title" tabindex="-1"></h3>
                 <div id="menu-options" class="choice-list"></div>
                 <div class="row">
                   <button data-action="page_previous">पीछे</button
@@ -191,6 +204,7 @@
         ><button id="permission-retry" hidden>माइक की अनुमति फिर माँगें</button
         ><button id="reconnect" hidden>कनेक्शन फिर जोड़ें</button>
         <p id="notice"></p>
+        <div id="live-settings"></div>
         <div id="announcement" aria-live="off" aria-atomic="true"></div>
       </section>
       <footer>

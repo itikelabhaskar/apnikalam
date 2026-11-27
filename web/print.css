@@ -3,6 +3,9 @@
   margin: 20mm;
 }
 @media print {
+  :root {
+    background: white;
+  }
   body {
     background: white;
     color: black;

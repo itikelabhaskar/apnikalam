@@ -1,4 +1,8 @@
-// A single unacknowledged event and one audio blob. No optimistic reducer.
+import { newId } from "./ids.js";
+
+// A single pending event and WAV are shared by the browser origin. The tab
+// that persisted either owns updates until it finishes or explicitly recovers.
+const owner = newId();
 const dbp = new Promise((resolve, reject) => {
   const r = indexedDB.open("apni-kalam-v1", 1);
   r.onupgradeneeded = () => r.result.createObjectStore("one");
@@ -14,13 +18,37 @@ export async function read() {
     r.onerror = () => reject(r.error);
   });
 }
-export async function save(value) {
+async function update(change) {
   const db = await dbp;
   return new Promise((resolve, reject) => {
     const t = db.transaction("one", "readwrite");
-    t.objectStore("one").put(value, "work");
-    t.oncomplete = () => resolve();
+    const store = t.objectStore("one");
+    const get = store.get("work");
+    let next, refused;
+    get.onsuccess = () => {
+      try {
+        next = { ...change(get.result || {}), owner };
+        store.put(next, "work");
+      } catch (e) {
+        refused = e;
+        t.abort();
+      }
+    };
+    t.oncomplete = () => resolve(next);
     t.onerror = () => reject(t.error);
-    t.onabort = () => reject(t.error);
+    t.onabort = () => reject(refused || t.error);
   });
+}
+export function save(value) {
+  return update((previous) => {
+    if ((previous.audio || previous.event) && previous.owner !== owner)
+      throw new DOMException(
+        "इस डिवाइस के दूसरे पन्ने पर काम बाकी है। वह पन्ना खोलें या पिछला काम फिर जोड़ें।",
+        "OutboxBusy",
+      );
+    return value;
+  });
+}
+export function claim() {
+  return update((previous) => previous);
 }

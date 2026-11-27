@@ -15,7 +15,7 @@ import time
 import wave
 import pytest
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, HTTPException
 from playwright.sync_api import sync_playwright, expect
 import server.main as main
 from server.speech import synthesize
@@ -60,6 +60,8 @@ def review_page(tmp_path, monkeypatch):
         await request.body()
         text = transcripts.popleft() if transcripts else ""
         requests.append(text)
+        if isinstance(text, HTTPException):
+            raise text
         return {"text": text, "raw": text}
 
     speech.post("/synthesize")(synthesize)
@@ -85,7 +87,7 @@ def review_page(tmp_path, monkeypatch):
                     f"--use-file-for-fake-audio-capture={path}",
                 ]
             )
-            page = browser.new_page()
+            page = browser.new_context().new_page()
             baseline = os.getenv("APNI_REVIEW_BASELINE")
             if baseline:
 

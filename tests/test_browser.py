@@ -534,6 +534,10 @@ def test_pupil_teacher_keyboard_flow():
         assert page.evaluate('document.fonts.check("18px KalamText")')
         page.emulate_media(media="print")
         assert not page.locator("#print").is_visible()
+        assert (
+            page.evaluate("getComputedStyle(document.documentElement).backgroundColor")
+            == "rgb(255, 255, 255)"
+        )
         page.screenshot(
             path=os.getenv("PRINT_SCREENSHOT", "/tmp/apni-print.png"), full_page=True
         )

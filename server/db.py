@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import zlib
 from .turns import (
     Conflict,
     Refusal,
@@ -144,23 +145,28 @@ class Store:
         if row:
             if row["hash"] != digest(e):
                 raise Conflict("इस eventId का पाठ अलग है")
-            return {**json.loads(row["response"]), "replayed": True}
+            response = row["response"]
+            if isinstance(response, bytes):
+                response = zlib.decompress(response)
+            return {**json.loads(response), "replayed": True}
 
     def _record(self, c, id, e, response):
         c.execute(
             "INSERT INTO events VALUES (?,?,?,?)",
-            (id, e["eventId"], digest(e), canonical(response)),
+            (id, e["eventId"], digest(e), zlib.compress(canonical(response).encode())),
         )
 
     def _version(self, d, e):
         if e.get("expectedVersion") != d["turnSeq"]:
             raise Conflict("दूसरे पन्ने ने काम बदला। नया पाठ फिर सुनें।")
 
-    def turn(self, id, e):
+    def turn(self, id, e, *, replay_only=False):
         with self.transaction() as c:
             replay = self._replay(c, id, e)
             if replay:
                 return replay
+            if replay_only:
+                raise Conflict("इस जवाब की रसीद नहीं मिली। पाठ फिर सुनें।")
             d = self._get(c, id)
             self._version(d, e)
             action = e
@@ -183,11 +189,7 @@ class Store:
                 if j["purpose"] in ["confirmation", "menu_reply"]:
                     if j["nonce"] != d["nonce"] or j["baseTurnSeq"] != d["turnSeq"]:
                         raise Conflict("पुराना जवाब रद्द हुआ। फिर बोलें।")
-                elif (
-                    j["contentRevision"] != d["contentRevision"]
-                    or j["target"] != self.audio_target(d)
-                    or j["question"] != d["question"]
-                ):
+                elif not self.audio_matches(j, d):
                     raise Conflict("रिकॉर्डिंग के बाद पाठ बदला। फिर बोलें।")
                 if j["purpose"] in ["dictation", "replacement"] and (
                     e.get("recovered") or j["baseTurnSeq"] != d["turnSeq"]
@@ -227,12 +229,7 @@ class Store:
                 and (d.get("proposal") or {}).get("kind") == "submit"
             ):
                 check_binding(d, action)
-                receipt = self._finalize(c, d, d["proposal"]["id"])
-                d["proposal"] = None
-                d["mode"] = "idle"
-                d["receipt"] = receipt
-                fresh(d)
-                say(d, "टीचर को भेज दिया। रसीद " + receipt["receipt"])
+                self._deliver(c, d, d["proposal"]["id"])
             elif action["action"] == "one_replace_apply":
                 d = action["state"]
             else:
@@ -242,13 +239,25 @@ class Store:
                     if action["action"] in ["confirm", "readback_done"]:
                         raise Conflict(str(ex)) from ex
                     if e["action"] == "apply_audio":
+                        action = {"action": "reprompt", "reason": str(ex)}
                         d = reprompt(d, str(ex))
                     else:
                         raise Refusal(str(ex)) from ex
             d["turnSeq"] += 1
             self._put(c, d)
             self._record(c, id, e, d)
+            if action["action"] == "switch":
+                return {**d, "navigation": "picker"}
             return d
+
+    def _deliver(self, c, d, submission_id):
+        receipt = self._finalize(c, d, submission_id)
+        d["proposal"] = None
+        d["mode"] = "idle"
+        d["receipt"] = receipt
+        fresh(d)
+        say(d, "टीचर को भेज दिया। रसीद " + receipt["receipt"])
+        return receipt
 
     def _finalize(self, c, d, submission_id):
         p = d["proposal"]
@@ -291,23 +300,31 @@ class Store:
                 (id, e.get("contentRevision")),
             ).fetchone()
             if row:
-                result = json.loads(row["data"])
-                self._record(c, id, e, result)
-                return result
-            self._version(d, e)
-            check_binding(d, e)
-            if (
-                d["proposal"]["kind"] != "submit"
-                or e.get("contentRevision") != d["contentRevision"]
-            ):
-                raise Conflict("समीक्षा फिर करें")
-            result = self._finalize(c, d, submission_id)
-            d["proposal"] = None
-            d["mode"] = "idle"
-            d["receipt"] = result
+                # A stale retry may acknowledge the old receipt but may not alter
+                # a different proposal, even when the content revision is equal.
+                p = d.get("proposal") or {}
+                if not (
+                    e.get("expectedVersion") == d["turnSeq"]
+                    and e.get("contentRevision") == d["contentRevision"]
+                    and p.get("kind") == "submit"
+                    and d["mode"] == "awaiting_reply"
+                    and e.get("proposalId") == p["id"]
+                    and e.get("replyNonce")
+                    and e["replyNonce"] == p["replyNonce"]
+                ):
+                    result = json.loads(row["data"])
+                    self._record(c, id, e, result)
+                    return result
+            else:
+                self._version(d, e)
+                check_binding(d, e)
+                if (
+                    d["proposal"]["kind"] != "submit"
+                    or e.get("contentRevision") != d["contentRevision"]
+                ):
+                    raise Conflict("समीक्षा फिर करें")
+            result = self._deliver(c, d, submission_id)
             d["turnSeq"] += 1
-            fresh(d)
-            say(d, "टीचर को भेज दिया। रसीद " + result["receipt"])
             self._put(c, d)
             self._record(c, id, e, result)
             return result
@@ -386,8 +403,25 @@ class Store:
     def audio_target(d):
         from .turns import target
 
-        t = target(d)
-        return {"target": t, "selection": d.get("selection")}
+        selection = d.get("selection")
+        if selection:
+            selection = {k: v for k, v in selection.items() if k != "literal"}
+        return {"target": target(d), "selection": selection}
+
+    def audio_matches(self, j, d):
+        if (
+            j["contentRevision"] != d["contentRevision"]
+            or j["target"] != self.audio_target(d)
+            or j["question"] != d["question"]
+            or CAPTURE_PURPOSES.get(d["mode"]) != j["purpose"]
+        ):
+            return False
+        pending = (d.get("proposal") or {}).get("id")
+        if "proposalId" in j:
+            return j["proposalId"] == pending
+        # A historical job did not record proposal identity. A matching turn
+        # proves its original binding without guessing between identical drafts.
+        return not pending or j["baseTurnSeq"] == d["turnSeq"]
 
     def upload(self, id, job_id, binding, audio):
         from .audio import validate_wav
@@ -417,11 +451,7 @@ class Store:
                 if j["status"] not in ["interrupted", "failed"]:
                     return j
             d = self._get(c, id)
-            if row and (
-                j["contentRevision"] != d["contentRevision"]
-                or j["target"] != self.audio_target(d)
-                or j["question"] != d["question"]
-            ):
+            if row and not self.audio_matches(j, d):
                 raise Conflict("रिकॉर्डिंग का पुराना प्रश्न या पाठ बदल गया। फिर रिकॉर्ड करें।")
             purpose = binding.get("purpose")
             if purpose not in [
@@ -459,6 +489,7 @@ class Store:
                 "contentRevision": d["contentRevision"],
                 "target": self.audio_target(d),
                 "question": d["question"],
+                "proposalId": (d.get("proposal") or {}).get("id"),
                 "applied": False,
                 "metrics": metrics,
             }
@@ -492,7 +523,7 @@ class Store:
             c.execute("UPDATE jobs SET data=? WHERE id=?", (canonical(j), job_id))
             return (j, bytes(r["audio"]))
 
-    def finish_job(self, job_id, result=None, error=None):
+    def finish_job(self, job_id, result=None, error=None, *, retryable=False):
         with self.transaction() as c:
             r = c.execute("SELECT data FROM jobs WHERE id=?", (job_id,)).fetchone()
             if not r:
@@ -501,7 +532,7 @@ class Store:
             if j["status"] not in ["running", "queued"]:
                 return False
             j.update(result or {})
-            j["status"] = "failed" if error else "ready"
+            j["status"] = "interrupted" if retryable else "failed" if error else "ready"
             j["error"] = error
             c.execute("UPDATE jobs SET data=? WHERE id=?", (canonical(j), job_id))
             return True

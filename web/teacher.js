@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 let classroom;
+let savingAssignment = false;
 function el(tag, text) {
   const n = document.createElement(tag);
   if (text) n.textContent = text;
@@ -51,8 +52,16 @@ function question(q = { text: "", glossary: [] }) {
   $("questions").append(box);
 }
 async function load() {
-  classroom = await api("/api/teacher/classroom");
+  const updated = await api("/api/teacher/classroom");
   const submissions = await api("/api/teacher/submissions");
+  const source = $("family").value;
+  const roster = new Map(
+    Array.from($("pupils").querySelectorAll("input"), (c) => [
+      c.value,
+      c.checked,
+    ]),
+  );
+  classroom = updated;
   $("login").hidden = true;
   $("desk").hidden = false;
   $("inbox").replaceChildren();
@@ -64,6 +73,8 @@ async function load() {
       s.snapshot.pupil.name +
         " · " +
         s.snapshot.assignment.title +
+        " · संस्करण " +
+        s.snapshot.assignment.version +
         " · " +
         s.receipt +
         " · संशोधन " +
@@ -80,7 +91,7 @@ async function load() {
     const checkbox = el("input");
     checkbox.type = "checkbox";
     checkbox.value = p.id;
-    checkbox.checked = true;
+    checkbox.checked = roster.get(p.id) ?? !roster.size;
     label.append(checkbox, document.createTextNode(p.name + " · " + p.class));
     $("pupils").append(label);
   }
@@ -105,6 +116,7 @@ async function load() {
     option.value = a.id;
     $("family").append(option);
   }
+  $("family").value = source;
   if (!$("questions").children.length) question();
 }
 $("login-form").onsubmit = run(async () => {
@@ -128,10 +140,17 @@ $("family").onchange = () => {
     a.questions.forEach(question);
     for (const c of $("pupils").querySelectorAll("input"))
       c.checked = a.pupils.includes(c.value);
-  } else question();
+  } else {
+    $("title").value = "";
+    $("subject").value = "";
+    for (const c of $("pupils").querySelectorAll("input")) c.checked = true;
+    question();
+  }
 };
 $("assignment-form").onsubmit = run(async () => {
-  const old = classroom.assignments.find((a) => a.id === $("family").value);
+  if (savingAssignment) return;
+  const source = $("family").value;
+  const old = classroom.assignments.find((a) => a.id === source);
   const questions = [...$("questions").children].map((box) => {
     const areas = box.querySelectorAll("textarea");
     return {
@@ -148,17 +167,26 @@ $("assignment-form").onsubmit = run(async () => {
         }),
     };
   });
-  const result = await api("/api/teacher/assignments", {
-    family: old?.family,
-    title: $("title").value,
-    subject: $("subject").value,
-    questions,
-    pupils: [...$("pupils").querySelectorAll("input:checked")].map(
-      (c) => c.value,
-    ),
-  });
-  $("message").textContent = "काम सहेजा गया। संस्करण " + result.version;
-  await load();
+  savingAssignment = true;
+  const submit = $("assignment-form").querySelector(".primary");
+  submit.disabled = true;
+  try {
+    const result = await api("/api/teacher/assignments", {
+      family: old?.family,
+      title: $("title").value,
+      subject: $("subject").value,
+      questions,
+      pupils: [...$("pupils").querySelectorAll("input:checked")].map(
+        (c) => c.value,
+      ),
+    });
+    $("message").textContent = "काम सहेजा गया। संस्करण " + result.version;
+    await load();
+    if ($("family").value === source) $("family").value = result.id;
+  } finally {
+    savingAssignment = false;
+    submit.disabled = false;
+  }
 });
 $("pupil-form").onsubmit = run(async () => {
   await api("/api/teacher/pupils", {

@@ -14,7 +14,7 @@ from fastapi import FastAPI, Request, HTTPException, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from .db import Store, Conflict, Capacity, Refusal
-from .turns import target, CAPTURE_PURPOSES
+from .turns import target, selected_text, CAPTURE_PURPOSES
 from .words import MENUS, tokens, ALPHABETS, inspect_text, number
 
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -39,14 +39,19 @@ def create_app(path=None):
             if not r or r["expires"] < time.time():
                 raise HTTPException(401, "टीचर लॉगिन करें")
 
-    def enrich(d):
+    def enrich(d, request):
         t = target(d)
-        return {
+        work = {
             **d,
             "tokens": tokens(t["text"]) if t else [],
             "target": t,
+            "selectedText": selected_text(d),
             "capturePurpose": CAPTURE_PURPOSES.get(d["mode"]),
         }
+        if request.headers.get("x-draft-view") == "work":
+            work.pop("revisions", None)
+            work.pop("menuItems", None)
+        return work
 
     def process(jobid):
         work = store.start_job(jobid)
@@ -60,6 +65,11 @@ def create_app(path=None):
             if not result.get("text"):
                 raise ValueError("आवाज़ समझ नहीं आई। फिर बोलें।")
             store.finish_job(jobid, result)
+        except (httpx.TransportError, httpx.HTTPStatusError) as ex:
+            retryable = isinstance(
+                ex, httpx.TransportError
+            ) or ex.response.status_code in {429, 500, 502, 503, 504}
+            store.finish_job(jobid, error=str(ex)[:300], retryable=retryable)
         except Exception as ex:
             store.finish_job(jobid, error=str(ex)[:300])
 
@@ -137,16 +147,16 @@ def create_app(path=None):
         }
 
     @app.post("/api/drafts")
-    def draft(body: dict):
-        return enrich(store.draft(body["pupilId"], body["assignmentId"]))
+    def draft(body: dict, request: Request):
+        return enrich(store.draft(body["pupilId"], body["assignmentId"]), request)
 
     @app.get("/api/drafts/{id}")
-    def get(id: str):
-        return enrich(store.get(id))
+    def get(id: str, request: Request):
+        return enrich(store.get(id), request)
 
     @app.post("/api/drafts/{id}/turns")
-    def turn(id: str, body: dict):
-        return enrich(store.turn(id, body))
+    def turn(id: str, body: dict, request: Request, replayOnly: bool = False):
+        return enrich(store.turn(id, body, replay_only=replayOnly), request)
 
     @app.put("/api/drafts/{id}/submissions/{submission_id}")
     def submit(id: str, submission_id: str, body: dict):
@@ -212,10 +222,16 @@ def create_app(path=None):
         )
         if ids is not None:
             available = {x["id"]: x for x in options}
-            selected = ids.split(",")
+            selected = ids.split(",") if ids else []
             if any(id not in available for id in selected):
                 raise HTTPException(409, "सूची बदली। सूची फिर सुनें।")
             options = [available[id] for id in selected]
+        if not options:
+            return await speak(
+                "अभी इस विद्यार्थी को कोई काम नहीं दिया गया है।"
+                if pupil
+                else "अभी कोई विद्यार्थी नहीं है।"
+            )
         return await speak(
             ("विद्यार्थी का नंबर बोलिए। " if not pupil else "काम का नंबर बोलिए। ")
             + " । ".join(
@@ -346,6 +362,8 @@ def create_app(path=None):
             + esc(dt)
             + "</p><p>रसीद "
             + esc(s["receipt"])
+            + " · संस्करण "
+            + str(snap["assignment"]["version"])
             + " · संशोधन "
             + str(s["contentRevision"])
             + "</p>"

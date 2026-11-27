@@ -18,6 +18,9 @@ let announcedTurn = null;
 let pausedPlayback = null;
 let reviewBlocked = false; // Local audio ownership after a conflict, not draft state.
 let recognitionReady = false;
+let healthTimer;
+let recoveringFrom = null;
+let stopping = false;
 let stopSerial = 0;
 const audio = new AudioEngine((s) => {
   $("audio-status").textContent = s;
@@ -71,10 +74,18 @@ async function run(fn) {
   }
 }
 async function api(url, options = {}) {
+  const started = stopSerial;
   let r;
   try {
+    if (/^\/api\/drafts(?:\/[^/?]+(?:\/turns)?)?(?:\?|$)/.test(url))
+      options = {
+        ...options,
+        headers: { ...options.headers, "X-Draft-View": "work" },
+      };
     r = await fetch(url, options);
   } catch (e) {
+    if (started !== stopSerial || e.name === "AbortError")
+      throw new DOMException("Stopped", "AbortError");
     offline = true;
     if (!sr()) audio.playOffline();
     $("reconnect").hidden = false;
@@ -99,8 +110,10 @@ const json = (method, body) => ({
 });
 async function persist() {
   try {
-    await disk.save(record);
+    await disk.save({ ...record });
   } catch (e) {
+    $("reconnect").hidden = false;
+    if (e.name === "OutboxBusy") throw e;
     offline = true;
     throw new Error(
       "डिवाइस पर रिकॉर्डिंग सुरक्षित नहीं हो सकी। जगह खाली करें और फिर जोड़ें चुनें। सहेजा उत्तर सर्वर पर है।",
@@ -136,7 +149,7 @@ function lockControls() {
     reviewBlocked ||
     !recognitionReady ||
     draft?.mode === "reading_back";
-  $("picker-listen").disabled = !recognitionReady;
+  $("picker-listen").disabled = !recognitionReady || !pickerOptions.length;
 }
 function canAutoListen() {
   return (
@@ -162,6 +175,8 @@ function render() {
   $("start").hidden = true;
   $("picker").hidden = true;
   $("editor").hidden = false;
+  if ($("narration-control").parentElement !== $("live-settings"))
+    $("live-settings").append($("narration-control"));
   $("identity").textContent =
     draft.pupil.name +
     " · कक्षा " +
@@ -178,6 +193,7 @@ function render() {
   $("question-text").textContent =
     draft.assignment.questions[draft.question].text;
   $("mode-label").textContent = modeText(draft.mode);
+  const focusKey = document.activeElement?.dataset.focusKey;
   $("answers").replaceChildren();
   const answers = draft.sentences.filter((s) => s.question === draft.question);
   $("empty").hidden = answers.length > 0;
@@ -192,6 +208,7 @@ function render() {
         act("select_sentence", { sentenceId: s.id }),
       ),
     );
+    article.querySelector("button").dataset.focusKey = "sentence:" + s.id;
     $("answers").append(article);
   }
   const p = draft.proposal;
@@ -199,9 +216,14 @@ function render() {
   $("review-questions").replaceChildren();
   if (p) {
     $("proposal-title").textContent =
-      p.kind === "submit"
-        ? "टीचर को जाने वाली प्रति · पहले पूरी समीक्षा करें"
-        : "लंबित बदलाव · अभी सहेजा नहीं गया";
+      {
+        submit: "टीचर को जाने वाली प्रति · पहले पूरी समीक्षा करें",
+        replace: "लंबित सुधार · अभी सहेजा नहीं गया",
+        delete: "यह वाक्य हटेगा · पहले पुष्टि करें",
+        undo: "इस बदलाव को वापस लेना है · पहले पुष्टि करें",
+      }[p.kind] || "लंबित बदलाव · अभी सहेजा नहीं गया";
+    $("proposal-before").hidden = p.kind !== "replace";
+    literal($("before-text"), p.before || "");
     literal($("proposal-text"), p.text || "");
     if (p.kind === "submit")
       for (const [i, q] of p.snapshot.questions.entries()) {
@@ -219,6 +241,10 @@ function render() {
   $("read-done").hidden = !(sr() && draft.mode === "reading_back");
   $("yes").disabled = $("no").disabled = draft.mode !== "awaiting_reply";
   const mode = draft.mode;
+  $("selected-span").hidden =
+    !draft.selectedText ||
+    !["replacement", "spelling", "glossary"].includes(mode);
+  literal($("selected-text"), draft.selectedText || "");
   const menu = ["words", "sentences", "glossary", "spelling"].includes(mode);
   $("menu").hidden = !menu;
   $("menu-options").replaceChildren();
@@ -252,8 +278,13 @@ function render() {
       }));
       literal($("spelling-buffer"), draft.pieces.join(""));
     }
-    for (const o of options.slice(draft.page * 5, draft.page * 5 + 5))
-      $("menu-options").append(button(o.text, o.fn));
+    for (const [i, o] of options
+      .slice(draft.page * 5, draft.page * 5 + 5)
+      .entries()) {
+      const control = button(o.text, o.fn);
+      control.dataset.focusKey = mode + ":" + draft.page + ":" + i;
+      $("menu-options").append(control);
+    }
   }
   $("receipt").hidden = !draft.receipt;
   if (draft.receipt)
@@ -271,6 +302,46 @@ function render() {
     announcedTurn = draft.id + ":" + draft.turnSeq;
   }
   lockControls();
+  if (focusKey && document.activeElement === document.body)
+    document
+      .querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`)
+      ?.focus();
+}
+function focusAfterTurn(origin, action) {
+  if (
+    document.activeElement !== document.body &&
+    document.activeElement !== origin
+  )
+    return;
+  if (document.activeElement === document.body && origin === document.body)
+    return;
+  let next;
+  if (action === "readback_done" && origin === $("read-done"))
+    next = $("yes").disabled ? $("proposal-title") : $("yes");
+  else if (
+    ["text", "replace", "submit", "spell_done", "glossary_pick"].includes(
+      action,
+    ) &&
+    draft.mode === "reading_back"
+  )
+    next = sr() ? $("read-done") : $("proposal-title");
+  else if (action === "select_range" && draft.mode === "replacement")
+    next = $("selected-span");
+  else if (!origin.isConnected || origin.disabled || origin.closest("[hidden]"))
+    next = $("menu").hidden ? $("answer-title") : $("menu-title");
+  (next || origin).focus();
+}
+async function openPickerAfterTurn() {
+  const previous = record;
+  record = {};
+  try {
+    await persist();
+  } catch (e) {
+    record = previous;
+    throw e;
+  }
+  draft = null;
+  await showPicker("pupil");
 }
 async function act(action, extra = {}, present = true) {
   if (busy || offline)
@@ -294,12 +365,24 @@ async function act(action, extra = {}, present = true) {
     action,
     ...extra,
   };
+  const origin = document.activeElement;
+  const epoch = captureEpoch;
   busy = true;
   lockControls();
   record = { ...record, draftId: draft.id, event: payload };
   let refusal = null;
   try {
-    await persist();
+    try {
+      await persist();
+    } catch (e) {
+      if (e.name === "OutboxBusy") record.event = null;
+      throw e;
+    }
+    if (action === "apply_audio" && epoch !== captureEpoch) {
+      record.event = null;
+      await persist();
+      return null;
+    }
     draft = await api(
       "/api/drafts/" + draft.id + "/turns",
       json("POST", payload),
@@ -314,7 +397,6 @@ async function act(action, extra = {}, present = true) {
     record.event = null;
     await persist();
     notice();
-    render();
   } catch (e) {
     if (e.status === 422) {
       record.event = null;
@@ -326,7 +408,6 @@ async function act(action, extra = {}, present = true) {
       await persist();
       draft = await api("/api/drafts/" + record.draftId);
       reviewBlocked = true;
-      render();
       notice(e.message + " फिर सुनें चुनें।");
     }
     if (!refusal) {
@@ -335,14 +416,17 @@ async function act(action, extra = {}, present = true) {
     }
   } finally {
     busy = false;
-    if (draft) render();
+    if (draft) {
+      render();
+      focusAfterTurn(origin, action);
+    }
   }
-  if (refusal) return act("reprompt", { reason: refusal }, present);
-  if (action === "switch") {
-    draft = null;
-    record = {};
-    await persist();
-    await showPicker("pupil");
+  if (refusal) {
+    await act("reprompt", { reason: refusal }, present);
+    return null;
+  }
+  if (draft.navigation === "picker" && present) {
+    await openPickerAfterTurn();
     return null;
   }
   if (present) await presentState();
@@ -392,15 +476,19 @@ async function choosePupil(p) {
 async function chooseAssignment(a) {
   if (record.audio || record.event || activeJob)
     throw new Error("पहले पिछला काम खोलें। रिकॉर्डिंग या क्रिया अभी बाकी है।");
-  captureEpoch++;
+  const epoch = ++captureEpoch;
   audio.stop();
-  draft = await api(
+  const chosen = await api(
     "/api/drafts",
     json("POST", { pupilId: pupil.id, assignmentId: a.id }),
   );
-  record = { draftId: draft.id, state: draft };
+  if (epoch !== captureEpoch) return;
+  record = { draftId: chosen.id, state: chosen };
   await persist();
+  if (epoch !== captureEpoch) return;
+  draft = chosen;
   render();
+  $("assignment-title").focus();
   await act("resume");
 }
 async function showPicker(mode) {
@@ -418,6 +506,8 @@ async function showPicker(mode) {
   $("start").hidden = true;
   $("editor").hidden = true;
   $("picker").hidden = false;
+  if ($("narration-control").parentElement !== $("live-settings"))
+    $("live-settings").append($("narration-control"));
   $("picker-title").textContent =
     mode === "pupil" ? "अपना नाम चुनें" : "आज का काम चुनें";
   $("choices").replaceChildren();
@@ -426,6 +516,14 @@ async function showPicker(mode) {
       ? classroom.pupils
       : classroom.assignments.filter((a) => a.pupils.includes(pupil.id));
   pickerOptions = options;
+  const empty =
+    mode === "pupil"
+      ? "अभी कोई विद्यार्थी नहीं है।"
+      : "अभी इस विद्यार्थी को कोई काम नहीं दिया गया है।";
+  $("picker-empty").hidden = Boolean(options.length);
+  $("picker-empty").textContent = empty;
+  lockControls();
+  $("picker-title").focus();
   const label = (o) => o.name || o.title + " · संस्करण " + o.version;
   options.forEach((o, i) =>
     $("choices").append(
@@ -442,14 +540,21 @@ async function showPicker(mode) {
         (mode === "assignment" ? "&pupil=" + encodeURIComponent(pupil.id) : ""),
     );
     await audio.guard();
-    if (epoch === captureEpoch && !$("picker").hidden && canAutoListen())
+    if (
+      options.length &&
+      epoch === captureEpoch &&
+      !$("picker").hidden &&
+      canAutoListen()
+    )
       run(listenPicker);
   } else {
     $("announcement").setAttribute("aria-live", "polite");
     $("announcement").textContent =
       $("picker-title").textContent +
       " । " +
-      options.map((o, i) => i + 1 + ". " + label(o)).join(" । ");
+      (options.length
+        ? options.map((o, i) => i + 1 + ". " + label(o)).join(" । ")
+        : empty);
   }
 }
 async function listenPicker() {
@@ -474,12 +579,13 @@ async function listenPicker() {
 async function begin() {
   if (record.audio || record.event || activeJob)
     throw new Error("पहले पिछला काम खोलें। रिकॉर्डिंग या क्रिया अभी बाकी है।");
-  audio.unlock();
-  audio.preloadOffline().catch(() => {});
   try {
+    audio.unlock();
+    audio.preloadOffline().catch(() => {});
     await audio.permission();
     $("permission-retry").hidden = true;
   } catch (e) {
+    if (!audio.ctx) $("sr-mode").checked = true;
     await speakNotice(permissionMessage(e));
     $("permission-retry").hidden = false;
   }
@@ -526,6 +632,10 @@ async function processAudio(item, recovering = false) {
       job = await api("/api/drafts/" + item.draftId + "/audio/" + item.jobId);
     }
     if (epoch !== captureEpoch) return;
+    if (job.status === "interrupted")
+      throw new Error(
+        "पहचान सेवा से संपर्क नहीं हुआ। रिकॉर्डिंग सुरक्षित है। फिर जोड़ें चुनें।",
+      );
     if (job.status !== "ready")
       throw Object.assign(
         new Error(
@@ -535,8 +645,9 @@ async function processAudio(item, recovering = false) {
         ),
         { terminal: ["failed", "cancelled"].includes(job.status) },
       );
+    let result;
     if (!job.applied)
-      await act(
+      result = await act(
         "apply_audio",
         { jobId: item.jobId, recovered: recovering },
         false,
@@ -547,7 +658,9 @@ async function processAudio(item, recovering = false) {
     if (epoch !== captureEpoch) return;
     activeJob = null;
     clearInterval(timer);
-    if (!recovering) await presentState();
+    if (!recovering && result?.navigation === "picker")
+      await openPickerAfterTurn();
+    else if (!recovering) await presentState();
   } catch (e) {
     if (epoch !== captureEpoch) return;
     if (!offline && (e.terminal || [409, 413, 422].includes(e.status))) {
@@ -629,7 +742,13 @@ async function listen() {
   }
   const item = { draftId: draft.id, jobId: newId(), binding, blob };
   record.audio = item;
-  await persist();
+  try {
+    await persist();
+  } catch (e) {
+    if (e.name === "OutboxBusy" && record.audio === item) record.audio = null;
+    throw e;
+  }
+  if (epoch !== captureEpoch) return;
   $("audio-status").textContent =
     "रिकॉर्डिंग डिवाइस पर सुरक्षित है। पहचान चल रही है…";
   await processAudio(item);
@@ -643,21 +762,26 @@ async function stop() {
   captureEpoch++;
   playEpoch++;
   audio.stop();
-  audio.status("रोक दिया। माइक बंद है। लंबित पाठ नहीं सहेजा गया।");
+  audio.status("रोक दिया। माइक बंद है।");
   const jobId = activeJob || record.audio?.jobId;
-  if (jobId && draft) {
-    record.audio = { draftId: draft.id, jobId, cancelled: true };
-    await persist();
+  activeJob = null;
+  if (jobId && draft && !stopping) {
+    stopping = true;
     try {
-      await api("/api/drafts/" + draft.id + "/audio/" + jobId, {
-        method: "DELETE",
-      });
-    } catch (e) {
-      if (e.status !== 409) throw e;
+      record.audio = { draftId: draft.id, jobId, cancelled: true };
+      await persist();
+      try {
+        await api("/api/drafts/" + draft.id + "/audio/" + jobId, {
+          method: "DELETE",
+        });
+      } catch (e) {
+        if (e.status !== 409) throw e;
+      }
+      record.audio = null;
+      await persist();
+    } finally {
+      stopping = false;
     }
-    activeJob = null;
-    record.audio = null;
-    await persist();
   }
   notice();
 }
@@ -668,49 +792,74 @@ async function reply(yes) {
   await act("confirm", { proposalId: p.id, replyNonce: p.replyNonce, yes });
 }
 async function recover() {
-  audio.unlock();
-  audio.preloadOffline().catch(() => {});
-  offline = false;
-  busy = false;
-  record = await disk.read();
-  if (!record.draftId) {
-    await begin();
+  const stoppedAtStart = stopSerial;
+  if (recoveringFrom === stoppedAtStart || busy || activeJob || stopping)
     return;
-  }
-  draft = await api("/api/drafts/" + record.draftId);
-  render();
-  if (record.event) {
+  recoveringFrom = stoppedAtStart;
+  try {
     try {
-      await api(
-        "/api/drafts/" + draft.id + "/turns",
-        json("POST", record.event),
-      );
-    } catch (e) {
-      if (e.status !== 409) throw e;
-      notice("दूसरे पन्ने का बदलाव मिला। लंबित क्रिया रद्द हुई। फिर सुनें।");
+      audio.unlock();
+      audio.preloadOffline().catch(() => {});
+    } catch {
+      $("sr-mode").checked = true;
     }
-    record.event = null;
-    draft = await api("/api/drafts/" + draft.id);
-    await persist();
-  }
-  // Invalidate every previous reply window before recovering any recording.
-  await act("resume", {}, false);
-  if (record.audio) {
-    try {
-      await processAudio(record.audio, true);
-    } catch (e) {
-      if (e.status !== 409) throw e;
-      notice("रिकॉर्डिंग का संदर्भ बदल गया। रिकॉर्डिंग फिर लें।");
-      record.audio = null;
+    offline = false;
+    const saved = await disk.claim();
+    if (stoppedAtStart !== stopSerial) return;
+    record = saved;
+    if (!record.draftId) {
+      $("reconnect").hidden = true;
+      await begin();
+      return;
+    }
+    const current = await api("/api/drafts/" + record.draftId);
+    if (stoppedAtStart !== stopSerial) return;
+    draft = current;
+    reviewBlocked = Boolean(draft.proposal);
+    render();
+    $("assignment-title").focus();
+    if (record.event) {
+      const isAudio = record.event.action === "apply_audio";
+      try {
+        // A lost speech ACK may have saved already. Only recover that ACK
+        // here. A missing event is safe to retry as content after rebinding.
+        await api(
+          "/api/drafts/" +
+            draft.id +
+            "/turns" +
+            (isAudio ? "?replayOnly=true" : ""),
+          json("POST", record.event),
+        );
+      } catch (e) {
+        if (stoppedAtStart !== stopSerial) return;
+        if (![409, 422].includes(e.status)) throw e;
+        if (!isAudio) notice(e.message + " नया पाठ फिर सुनें।");
+      }
+      if (stoppedAtStart !== stopSerial) return;
+      const latest = await api("/api/drafts/" + draft.id);
+      if (stoppedAtStart !== stopSerial) return;
+      draft = latest;
+      record.event = null;
       await persist();
     }
+    if (stoppedAtStart !== stopSerial) return;
+    if (record.audio) await processAudio(record.audio, true);
+    if (stoppedAtStart !== stopSerial) return;
+    $("reconnect").hidden = true;
+    await act("resume");
+  } finally {
+    if (recoveringFrom === stoppedAtStart) recoveringFrom = null;
   }
-  $("reconnect").hidden = true;
-  await act("resume");
 }
 async function health() {
+  clearTimeout(healthTimer);
+  let next = 5000;
   try {
-    const h = await api("/api/health");
+    const response = await fetch("/api/health", {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw new Error("स्वास्थ्य की स्थिति नहीं मिली");
+    const h = await response.json();
     const s = h.recognition.state;
     recognitionReady = s === "ready";
     lockControls();
@@ -725,9 +874,15 @@ async function health() {
       (h.synthesis.state === "ready" ? "तैयार" : "उपलब्ध नहीं") +
       (h.recognition.detail ? " · " + h.recognition.detail : "");
     $("speech-retry").hidden = s !== "error" && h.synthesis.state !== "error";
-    if (s === "preparing") setTimeout(() => run(health), 5000);
-  } catch (e) {
-    notice(e.message);
+    if (s === "ready" && h.synthesis.state === "ready") next = 15000;
+  } catch {
+    recognitionReady = false;
+    lockControls();
+    $("speech-health").textContent = "आवाज़ की स्थिति उपलब्ध नहीं है।";
+    $("speech-retry").hidden = false;
+  } finally {
+    clearTimeout(healthTimer);
+    healthTimer = setTimeout(health, next);
   }
 }
 function setup() {
@@ -774,6 +929,8 @@ function setup() {
     try {
       localStorage.setItem("apni-narration", sr() ? "screen-reader" : "app");
     } catch {}
+    if (!activeJob) captureEpoch++;
+    playEpoch++;
     audio.stop();
     if (draft) render();
   };
@@ -803,12 +960,13 @@ function setup() {
   $("text-form").onsubmit = (e) => {
     e.preventDefault();
     run(async () => {
-      const text = $("typed-text").value;
-      await act(
+      const input = $("typed-text");
+      const text = input.value;
+      const result = await act(
         ["replacement", "spelling"].includes(draft.mode) ? "replace" : "text",
         { text },
       );
-      $("typed-text").value = "";
+      if (result && input.value === text) input.value = "";
     });
   };
   $("range-form").onsubmit = (e) => {
@@ -838,6 +996,8 @@ function setup() {
     audio.stop();
     $("picker").hidden = true;
     $("start").hidden = false;
+    $("start-settings").append($("narration-control"));
+    $("begin").focus();
   };
   $("picker-listen").onclick = () => run(listenPicker);
   $("picker-stop").onclick = () => run(stop);
@@ -853,6 +1013,7 @@ function setup() {
     } catch {}
     offline = true;
     audio.stop();
+    lockControls();
     $("reconnect").hidden = false;
     notice("संपर्क टूट गया। माइक बंद है। फिर जोड़ें चुनें।");
   });
