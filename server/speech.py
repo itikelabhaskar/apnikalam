@@ -1,10 +1,12 @@
 """Unpublished speech service. No SQLite, keys, hints or text generation."""
 
+from contextlib import asynccontextmanager
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -15,62 +17,79 @@ from fastapi.responses import Response
 from .words import normal
 from .audio import validate_wav
 
-app = FastAPI()
+DEFAULT_PROFILE = "turbo"
+PROFILES = json.loads(Path(__file__).with_name("model_manifest.json").read_text())[
+    "profiles"
+]
 status = {
-    "recognition": {"state": "preparing", "model": "faster-whisper base / int8"},
+    "recognition": {"state": "preparing"},
     "synthesis": {"state": "preparing", "engine": "eSpeak NG Hindi"},
 }
 model = None
 lock = threading.Lock()
-slots = threading.BoundedSemaphore(2)
+# Bound the working set even when two browser jobs, or a picker and a job,
+# reach the speech process concurrently. Rejected jobs stay retryable.
+slots = threading.BoundedSemaphore(1)
 
 
-def prepare():
+def profile_settings():
+    profile = os.environ.get("APNI_ASR_PROFILE") or DEFAULT_PROFILE
+    if profile not in PROFILES:
+        raise ValueError("APNI_ASR_PROFILE must be turbo or small")
+    return {"profile": profile, **PROFILES[profile]}
+
+
+def matches_checksum(path, expected):
+    try:
+        with path.open("rb") as source:
+            if len(expected) == 64:
+                actual = hashlib.file_digest(source, "sha256").hexdigest()
+            else:
+                digest = hashlib.sha1(
+                    b"blob " + str(os.fstat(source.fileno()).st_size).encode() + b"\0"
+                )
+                actual = hashlib.file_digest(source, lambda: digest).hexdigest()
+        return actual == expected
+    except FileNotFoundError:
+        return False
+
+
+def ensure_cached_model(cache, settings, progress=None):
+    cache = cache / settings["revision"]
+    cache.mkdir(parents=True, exist_ok=True)
+    for name, expected in settings["files"].items():
+        target = cache / name
+        if matches_checksum(target, expected):
+            continue
+        if progress:
+            progress(name)
+        url = f"https://huggingface.co/{settings['repo']}/resolve/{settings['revision']}/{name}"
+        temp = target.with_name(target.name + ".part")
+        try:
+            with (
+                urllib.request.urlopen(url, timeout=120) as source,
+                temp.open("wb") as output,
+            ):
+                shutil.copyfileobj(source, output, length=1024 * 1024)
+            if not matches_checksum(temp, expected):
+                raise RuntimeError("Model checksum mismatch: " + name)
+            temp.replace(target)
+        finally:
+            temp.unlink(missing_ok=True)
+    return cache
+
+
+def prepare(settings, identity):
     global model
-    if not lock.acquire(blocking=False):
-        return
     started = time.monotonic()
     try:
-        status["recognition"] = {
-            "state": "preparing",
-            "model": "faster-whisper base / int8",
-            "detail": "मॉडल कैश जाँचा जा रहा है",
-        }
-        manifest = json.loads(
-            Path(__file__).with_name("model_manifest.json").read_text()
+
+        def downloading(name):
+            status["recognition"]["detail"] = "डाउनलोड: " + name
+
+        cache = ensure_cached_model(
+            Path(os.environ.get("MODEL_CACHE", "/models")), settings, downloading
         )
-        cache = Path(os.environ.get("MODEL_CACHE", "/models")) / manifest["revision"]
-        cache.mkdir(parents=True, exist_ok=True)
-        for name, expected in manifest["files"].items():
-            p = cache / name
-
-            def valid():
-                if not p.exists():
-                    return False
-                b = p.read_bytes()
-                h = (
-                    hashlib.sha256(b).hexdigest()
-                    if len(expected) == 64
-                    else hashlib.sha1(
-                        b"blob " + str(len(b)).encode() + b"\0" + b
-                    ).hexdigest()
-                )
-                return h == expected
-
-            if not valid():
-                status["recognition"]["detail"] = "डाउनलोड: " + name
-                url = f"https://huggingface.co/{manifest['repo']}/resolve/{manifest['revision']}/{name}"
-                temp = p.with_suffix(".part")
-                with (
-                    urllib.request.urlopen(url, timeout=120) as r,
-                    temp.open("wb") as f,
-                ):
-                    while chunk := r.read(1024 * 1024):
-                        f.write(chunk)
-                temp.replace(p)
-                if not valid():
-                    p.unlink()
-                    raise RuntimeError("Model checksum mismatch: " + name)
         from faster_whisper import WhisperModel
 
         model = WhisperModel(
@@ -78,29 +97,50 @@ def prepare():
             device="cpu",
             compute_type="int8",
             cpu_threads=int(os.environ.get("ASR_THREADS", "4")),
-            num_workers=2,
+            num_workers=1,
             local_files_only=True,
         )
         status["recognition"] = {
+            **identity,
             "state": "ready",
-            "model": "faster-whisper base / int8",
-            "revision": manifest["revision"],
             "prepareSeconds": round(time.monotonic() - started, 2),
         }
     except Exception as ex:
-        status["recognition"] = {
-            "state": "error",
-            "detail": str(ex)[:300],
-            "model": "faster-whisper base / int8",
-        }
+        status["recognition"] = {**identity, "state": "error", "detail": str(ex)[:300]}
     finally:
         lock.release()
 
 
-@app.on_event("startup")
-def startup():
-    threading.Thread(target=prepare, daemon=True).start()
+def start_preparation():
+    if not lock.acquire(blocking=False):
+        return
+    try:
+        settings = profile_settings()
+    except ValueError as ex:
+        status["recognition"] = {"state": "error", "detail": str(ex)}
+        lock.release()
+        return
+    identity = {key: settings[key] for key in ("profile", "model", "revision")}
+    status["recognition"] = {
+        **identity,
+        "state": "preparing",
+        "detail": "मॉडल कैश जाँचा जा रहा है",
+    }
+    try:
+        threading.Thread(target=prepare, args=(settings, identity), daemon=True).start()
+    except RuntimeError as ex:
+        status["recognition"] = {**identity, "state": "error", "detail": str(ex)}
+        lock.release()
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    start_preparation()
     threading.Thread(target=check_synthesis, daemon=True).start()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 
 
 @app.get("/health")
@@ -110,8 +150,8 @@ def health():
 
 @app.post("/retry")
 def retry():
-    if status["recognition"]["state"] != "preparing":
-        threading.Thread(target=prepare, daemon=True).start()
+    if status["recognition"]["state"] == "error":
+        start_preparation()
     threading.Thread(target=check_synthesis, daemon=True).start()
     return status
 
@@ -184,6 +224,7 @@ def recognize(data):
             "raw": raw,
             "provider": "faster-whisper",
             "modelRevision": status["recognition"]["revision"],
+            "modelProfile": status["recognition"]["profile"],
             "seconds": round(time.monotonic() - start, 3),
         }
     finally:

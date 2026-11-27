@@ -45,7 +45,10 @@ services:
         "1",
       ]
     volumes: ["models:/models"]
-    environment: { MODEL_CACHE: /models, ASR_THREADS: "4" }
+    environment:
+      MODEL_CACHE: /models
+      ASR_THREADS: "4"
+      APNI_ASR_PROFILE: ${APNI_ASR_PROFILE:-turbo}
     restart: unless-stopped
   test:
     profiles: [test]
@@ -57,6 +60,7 @@ services:
         SPEECH_URL: "http://speech:8001",
         APP_URL: "http://localhost:8000",
         INSECURE_APP_URL: "http://web:8000",
+        APNI_EXPECT_ASR_PROFILE: "${APNI_ASR_PROFILE:-turbo}",
       }
     command: ["pytest", "-q"]
     shm_size: 1gb

@@ -133,10 +133,15 @@ def test_real_local_synthesis_and_recognition():
     base = os.environ.get("SPEECH_URL", "http://speech:8001")
     h = httpx.get(base + "/health", timeout=10).json()
     assert h["recognition"]["state"] == "ready", h
+    profile = os.environ.get("APNI_EXPECT_ASR_PROFILE", "turbo")
+    assert h["recognition"]["profile"] == profile, h
     audio = httpx.post(
         base + "/synthesize", json={"text": "नदी के पास एक पेड़ है।"}, timeout=30
     )
     assert audio.status_code == 200 and audio.content[:4] == b"RIFF"
     r = httpx.post(base + "/transcribe", content=audio.content, timeout=120)
     assert r.status_code == 200 and r.json()["text"].strip(), r.text
+    result = r.json()
+    assert result["modelProfile"] == profile
+    assert result["modelRevision"] == h["recognition"]["revision"]
     # Synthetic fixture establishes plumbing only, never intelligibility or WER.

@@ -872,6 +872,7 @@ async function health() {
       }[s] +
       " · पढ़ने की आवाज़: " +
       (h.synthesis.state === "ready" ? "तैयार" : "उपलब्ध नहीं") +
+      (h.recognition.model ? " · " + h.recognition.model : "") +
       (h.recognition.detail ? " · " + h.recognition.detail : "");
     $("speech-retry").hidden = s !== "error" && h.synthesis.state !== "error";
     if (s === "ready" && h.synthesis.state === "ready") next = 15000;

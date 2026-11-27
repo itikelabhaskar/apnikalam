@@ -4,62 +4,26 @@ The optional small candidate is pinned and checked, and does not change the app.
 Run with --small to download it; results go to stdout as JSON.
 """
 
-import hashlib
 import io
 import json
 import os
 from pathlib import Path
 import sys
 import time
-import urllib.request
-
 import httpx
 from faster_whisper import WhisperModel
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from server.speech import ensure_cached_model  # noqa: E402
+
 cache = Path(os.getenv("MODEL_CACHE", "/models"))
-base_manifest = json.loads(Path("/app/server/model_manifest.json").read_text())
-models = [("base-greedy", cache / base_manifest["revision"])]
+manifest_path = Path(__file__).resolve().parents[1] / "server" / "model_manifest.json"
+manifest = json.loads(manifest_path.read_text())
+models = [("base-greedy", cache / manifest["historical"]["base"]["revision"])]
 if "--small" in sys.argv:
-    repo = "Systran/faster-whisper-small"
-    rev = "536b0662742c02347bc0e980a01041f333bce120"
-    path = cache / rev
-    path.mkdir(parents=True, exist_ok=True)
-    with urllib.request.urlopen(
-        f"https://huggingface.co/api/models/{repo}/revision/{rev}?blobs=true",
-        timeout=30,
-    ) as r:
-        metadata = json.load(r)
-    for item in metadata["siblings"]:
-        name = item["rfilename"]
-        if name not in ["config.json", "model.bin", "tokenizer.json", "vocabulary.txt"]:
-            continue
-        target = path / name
-        expected = item.get("lfs", {}).get("sha256") or item["blobId"]
-
-        def valid():
-            if not target.exists():
-                return False
-            data = target.read_bytes()
-            actual = (
-                hashlib.sha256(data).hexdigest()
-                if len(expected) == 64
-                else hashlib.sha1(
-                    b"blob " + str(len(data)).encode() + b"\0" + data
-                ).hexdigest()
-            )
-            return actual == expected
-
-        if not valid():
-            with (
-                urllib.request.urlopen(
-                    f"https://huggingface.co/{repo}/resolve/{rev}/{name}", timeout=120
-                ) as r,
-                target.open("wb") as f,
-            ):
-                while chunk := r.read(1024 * 1024):
-                    f.write(chunk)
-            assert valid(), name + " checksum mismatch"
-    models.append(("small-greedy", path))
+    models.append(
+        ("small-greedy", ensure_cached_model(cache, manifest["profiles"]["small"]))
+    )
 texts = ["हाँ", "नहीं", "एक", "दो से तीन", "कलम शब्द चुनो", "नदी के पास एक पेड़ है।"]
 speech = os.getenv("SPEECH_URL", "http://speech:8001")
 audio = []
