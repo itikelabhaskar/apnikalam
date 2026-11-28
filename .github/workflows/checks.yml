@@ -16,5 +16,5 @@ jobs:
       - run: npm run format:check
       - run: npm run test:audio
       - run: docker compose config --quiet
-      - run: docker build --target test -t apni-kalam-check .
+      - run: docker build --target unit-test -t apni-kalam-check .
       - run: docker run --rm --network none -e APNI_DB=/tmp/classroom.db --entrypoint pytest apni-kalam-check -q

@@ -7,6 +7,16 @@ COPY requirements.lock .
 RUN --mount=type=cache,target=/root/.cache/pip pip install --index-url https://pypi.org/simple -r requirements.lock
 RUN mkdir /data /models && useradd -u 10001 -m kalam && chown -R kalam:kalam /data /models
 
+FROM dependencies AS unit-test
+COPY requirements-test.lock .
+RUN --mount=type=cache,target=/root/.cache/pip pip install --index-url https://pypi.org/simple -r requirements-test.lock
+COPY server server
+COPY web web
+COPY tests tests
+COPY training training
+COPY pytest.ini .
+USER kalam
+
 FROM dependencies AS runtime
 COPY server server
 COPY web web

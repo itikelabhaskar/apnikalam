@@ -31,3 +31,7 @@ large-text narrow reflow, and authenticated formula-safe exports.
 Human checks still needed: fresh Hindi/code-mixed speech, actual command accuracy,
 read-back comprehension and echo, physical handset/TalkBack, and pupil/teacher task
 outcomes. Public read-speech results cannot replace these checks.
+
+CI uses the lightweight `unit-test` image target: it installs the Python test
+packages but skips Chromium and its system-library download. The optional `test`
+target retains the browser tooling for full UI and real-engine checks.
