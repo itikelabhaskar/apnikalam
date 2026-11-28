@@ -2,13 +2,20 @@
 import argparse
 import hashlib
 import json
-import resource
 import statistics
 import time
 import wave
 from pathlib import Path
 
 from metrics import score
+
+
+def select_evaluation(rows, split, latency_only=False):
+    dev = [row for row in rows if row["split"] == "dev"]
+    selected = dev[5:29] if latency_only else [row for row in rows if row["split"] == split]
+    if split not in ("dev", "test") or not selected:
+        raise ValueError("Only a nonempty dev/test selection can be evaluated")
+    return selected, dev[:5]
 
 
 def file_hash(path):
@@ -20,6 +27,7 @@ def file_hash(path):
 
 
 def main(args):
+    import resource
     import numpy as np
     import ctranslate2
     import faster_whisper
@@ -27,10 +35,7 @@ def main(args):
 
     root = args.study.resolve()
     rows = [json.loads(line) for line in (root / "data/manifest.jsonl").read_text(encoding="utf-8").splitlines()]
-    test = [r for r in rows if r["split"] == "test"]
-    dev = [r for r in rows if r["split"] == "dev"][:5]
-    if args.latency_only:
-        test = [r for r in rows if r["split"] == "dev"][5:29]
+    test, dev = select_evaluation(rows, args.split, args.latency_only)
 
     def audio(row):
         path = (root / row["audio"]).resolve()
@@ -83,8 +88,9 @@ def main(args):
                   model_binary_sha256=file_hash(args.model / "model.bin"),
                   model_directory_bytes=sum(p.stat().st_size for p in args.model.rglob("*") if p.is_file()),
                   warmup_dev_clips=len(dev), clip_errors=sum(bool(r["error"]) for r in output),
-                  phone_measured=False, corpus="Fixed dev latency subset" if args.latency_only else
-                  "Frozen public MUCS adaptation holdout; pretrained exposure unknown")
+                  phone_measured=False, evaluation_split="dev" if args.latency_only else args.split,
+                  corpus="Fixed dev latency subset" if args.latency_only else
+                  f"Frozen public MUCS {args.split}; pretrained exposure must be checked per candidate")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2), encoding="utf-8")
     args.output.with_suffix(".jsonl").write_text(
@@ -99,4 +105,5 @@ if __name__ == "__main__":
     parser.add_argument("--label", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--latency-only", action="store_true")
+    parser.add_argument("--split", choices=["dev", "test"], default="test")
     main(parser.parse_args())
