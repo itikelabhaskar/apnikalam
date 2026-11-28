@@ -4,7 +4,7 @@ import json
 import random
 from pathlib import Path
 
-from metrics import distance, normalise
+from metrics import distance, normalise, score
 
 
 def compare(baseline_path, candidate_path):
@@ -18,6 +18,10 @@ def compare(baseline_path, candidate_path):
         return indexed
     before, after = rows(baseline_path), rows(candidate_path)
     assert before.keys() == after.keys(), "Cannot compare different example selections"
+    for reported, actual_rows in [(baseline, before), (candidate, after)]:
+        actual = score(list(actual_rows.values()))
+        for field in ["clips", "word_edits", "reference_words", "wer"]:
+            assert reported[field] == actual[field], "Reported aggregate disagrees with literal predictions: " + field
     groups = {}
     for ident, row in before.items():
         new = after[ident]
@@ -39,7 +43,7 @@ def compare(baseline_path, candidate_path):
     return {"baseline": baseline, "candidate": candidate, "paired_examples": len(before),
             "resampling_groups": len(groups), "resampling_unit": "Source ID surrogate, not verified human identity",
             "wer_improvement_percentage_points": 100 * (baseline["wer"] - candidate["wer"]),
-            "relative_wer_reduction": (baseline["wer"] - candidate["wer"]) / baseline["wer"],
+            "relative_wer_reduction": (baseline["wer"] - candidate["wer"]) / baseline["wer"] if baseline["wer"] else None,
             "group_bootstrap_95_interval_percentage_points": [100 * draws[50], 100 * draws[1949]],
             "artifact_size_ratio": baseline["model_directory_bytes"] / candidate["model_directory_bytes"],
             "scope": "Public technical Hindi-English adaptation holdout; pretraining exposure and real product utility unverified"}
