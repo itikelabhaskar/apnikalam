@@ -1,84 +1,130 @@
 <!doctype html>
-<html lang="hi">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>टीचर का कमरा · अपनी कलम</title>
+    <meta name="theme-color" content="#1e3a2f" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Teacher workspace - Apni Kalam</title>
     <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/preferences.js"></script>
     <script type="module" src="/teacher.js"></script>
   </head>
   <body>
+    <a class="skip" href="#teacher-main">Skip to teacher workspace</a>
     <header class="top">
-      <a class="brand" href="/">अपनी कलम<small>टीचर का कमरा</small></a
-      ><a href="/">विद्यार्थी की ओर ↗</a>
+      <div class="top-inner">
+        <a class="brand" href="/" aria-label="Apni Kalam, student workspace"
+          >Apni <em>Kalam</em></a
+        >
+        <nav class="role-nav" aria-label="Choose workspace">
+          <a href="/">Student</a
+          ><a href="/teacher" aria-current="page">Teacher</a>
+        </nav>
+        <span class="fine">Your questions. Their own words.</span>
+      </div>
     </header>
-    <main>
-      <div class="eyebrow">सवाल आपके · जवाब विद्यार्थी के</div>
-      <h1>कक्षा की मेज़</h1>
+    <div class="context-strip">
+      Teacher workspace
+      <span>Exact answers, preserved at the moment of submission.</span>
+    </div>
+    <main id="teacher-main">
+      <div class="teacher-intro">
+        <p class="eyebrow">Your classroom</p>
+        <h1>A place for their own words.</h1>
+        <p>
+          Set a question and its exact word list. When a student submits, open
+          the approved copy as a permanent, printable receipt.
+        </p>
+      </div>
       <p id="message" role="status"></p>
       <section id="login" class="card">
-        <h2>टीचर लॉग इन</h2>
+        <p class="eyebrow">Teacher access</p>
+        <h2>Open your classroom</h2>
         <p id="demo"></p>
         <form id="login-form">
           <label
-            >टीचर पासवर्ड<input
+            >Teacher password<input
               id="password"
               type="password"
               autocomplete="current-password"
               required
-              aria-label="टीचर पासवर्ड" /></label
-          ><button class="primary">लॉग इन</button>
+              aria-label="Teacher password" /></label
+          ><button class="primary" disabled>Sign in</button>
         </form>
+        <p class="fine">
+          The student workspace remains available without signing in.
+        </p>
       </section>
       <section id="desk" hidden>
         <div class="row">
-          <button id="refresh">इनबॉक्स फिर देखें</button
-          ><button id="logout">लॉग आउट</button>
+          <button id="refresh">Refresh inbox</button
+          ><button id="logout">Sign out</button
+          ><a class="button-link" href="/api/teacher/gradebook.csv" download
+            >Export class records (CSV)</a
+          >
         </div>
         <div class="teacher-grid">
           <section class="card wide">
-            <h2>स्वीकृत उत्तरों का इनबॉक्स</h2>
-            <p>
-              हर प्रति जमा करते समय की स्थिर प्रति है। बाद के बदलाव पुराने
-              प्रिंट को नहीं बदलते।
+            <p class="eyebrow">Student work</p>
+            <h2>Approved answers</h2>
+            <p class="fine">
+              Every receipt is the exact copy approved when it was sent. Later
+              edits never change an earlier receipt.
             </p>
             <div id="inbox"></div>
           </section>
-          <section class="card">
-            <h2>नया काम / नया संस्करण</h2>
+          <section class="card assignment-card">
+            <p class="eyebrow">Make room for an answer</p>
+            <h2>Set an assignment</h2>
             <form id="assignment-form">
               <label
-                >नया या पुराना काम<select id="family">
-                  <option value="">नया काम</option>
+                >New assignment or existing version<select id="family">
+                  <option value="">New assignment</option>
                 </select></label
               ><label
-                >काम का नाम<input id="title" required maxlength="120" /></label
-              ><label>विषय<input id="subject" required maxlength="80" /></label>
-              <h3>किसको देना है?</h3>
+                >Assignment title<input
+                  id="title"
+                  required
+                  maxlength="120"
+                  placeholder="For example: How plants make food" /></label
+              ><label
+                >Subject<input id="subject" required maxlength="80"
+              /></label>
+              <h3>Assign to students</h3>
               <div id="pupils"></div>
               <div id="questions"></div>
-              <button type="button" id="add-question">एक और प्रश्न</button>
+              <button type="button" id="add-question">Add a question</button>
               <p class="fine">
-                हर पंक्ति में सूची का सटीक शब्द और वैकल्पिक बोलने का नाम अलग
-                करने के लिए | लिखें। जैसे DNA | अंग्रेज़ी बड़े अक्षर D N A।
-                पुराने ड्राफ्ट पुराने प्रश्न और सूची रखते हैं।
+                One exact glossary spelling per line. An optional spoken label
+                follows |, for example DNA | capital D N A. Existing drafts keep
+                their original questions and word lists.
               </p>
-              <button class="primary">नया संस्करण सहेजें</button>
+              <button class="primary">Save new version</button>
             </form>
           </section>
-          <section class="card">
-            <h2>विद्यार्थी जोड़ें</h2>
+          <section class="card roster-card">
+            <h2>Add a student</h2>
             <form id="pupil-form">
-              <label>नाम<input id="pupil-name" required maxlength="80" /></label
+              <label
+                >Student name<input
+                  id="pupil-name"
+                  required
+                  maxlength="80" /></label
               ><label
-                >कक्षा<input id="pupil-class" required maxlength="20" /></label
-              ><button>विद्यार्थी सहेजें</button>
+                >Class<input id="pupil-class" required maxlength="20" /></label
+              ><button>Save student</button>
             </form>
-            <h2>काम के संस्करण</h2>
+            <h2>Assignment versions</h2>
             <div id="assignments"></div>
           </section>
         </div>
       </section>
+      <footer>
+        <span class="footer-brand">Apni <em>Kalam</em></span
+        ><span>Your voice. Your words. Your decision.</span
+        ><small>Local classroom prototype &middot; Megalodon</small>
+      </footer>
     </main>
   </body>
 </html>

@@ -1,4 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
+import csv
+import io
 from datetime import datetime
 import hashlib
 import hmac
@@ -47,6 +49,10 @@ def create_app(path=None):
             "target": t,
             "selectedText": selected_text(d),
             "capturePurpose": CAPTURE_PURPOSES.get(d["mode"]),
+            "deliveredReceipts": [
+                {k: r[k] for k in ["id", "receipt", "contentRevision", "createdAt"]}
+                for r in store.receipts_for_draft(d["id"])
+            ],
         }
         if request.headers.get("x-draft-view") == "work":
             work.pop("revisions", None)
@@ -311,6 +317,105 @@ def create_app(path=None):
         teacher(request)
         return store.submissions()
 
+    @app.get("/api/teacher/submissions/{id}/notes")
+    def receipt_notes(id: str, request: Request):
+        teacher(request)
+        return store.receipt_notes(id)
+
+    @app.post("/api/teacher/submissions/{id}/notes")
+    def add_receipt_note(id: str, body: dict, request: Request):
+        teacher(request)
+        text, event_id = body.get("text"), body.get("eventId")
+        if (
+            not isinstance(text, str)
+            or not 1 <= len(text) <= 500
+            or not text.strip()
+            or not isinstance(event_id, str)
+            or not 1 <= len(event_id) <= 80
+        ):
+            raise HTTPException(
+                422, "Enter a note of 1-500 characters and a valid operation ID"
+            )
+        return store.add_receipt_note(id, event_id, text)
+
+    @app.get("/api/drafts/{id}/feedback")
+    def student_feedback(id: str, receiptId: str | None = None):
+        store.get(id)
+        receipts = store.receipts_for_draft(id)
+        receipt = (
+            next((r for r in receipts if r["id"] == receiptId), None)
+            if receiptId
+            else next(iter(receipts), None)
+        )
+        if receiptId and not receipt:
+            raise HTTPException(404, "Receipt does not belong to this draft")
+        return {
+            "receiptId": receipt["id"] if receipt else None,
+            "receipt": receipt["receipt"] if receipt else None,
+            "notes": store.receipt_notes(receipt["id"]) if receipt else [],
+        }
+
+    @app.get("/api/drafts/{id}/feedback/{note_id}/audio")
+    async def read_teacher_note(id: str, note_id: str):
+        return await speak(store.note_for_draft(id, note_id)["text"])
+
+    @app.get("/api/teacher/gradebook.csv")
+    def gradebook(request: Request):
+        teacher(request)
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(
+            [
+                "receipt",
+                "student",
+                "class",
+                "assignment",
+                "version",
+                "content_revision",
+                "submitted_utc",
+                "question",
+                "answer",
+            ]
+        )
+
+        def cell(value):
+            value = str(value)
+            return (
+                "'" + value
+                if value.lstrip().startswith(("=", "+", "-", "@"))
+                or value.startswith(("\t", "\r", "\n"))
+                else value
+            )
+
+        for submission in store.submissions():
+            snapshot = submission["snapshot"]
+            for question in snapshot["questions"]:
+                writer.writerow(
+                    [
+                        cell(v)
+                        for v in [
+                            submission["receipt"],
+                            snapshot["pupil"]["name"],
+                            snapshot["pupil"]["class"],
+                            snapshot["assignment"]["title"],
+                            snapshot["assignment"]["version"],
+                            submission["contentRevision"],
+                            submission["createdAt"],
+                            question["text"],
+                            "\n".join(
+                                sentence["text"] for sentence in question["sentences"]
+                            ),
+                        ]
+                    ]
+                )
+        return Response(
+            content=b"\xef\xbb\xbf" + output.getvalue().encode("utf-8"),
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": 'attachment; filename="apni-kalam-class-records.csv"'
+            },
+        )
+
     @app.get("/api/teacher/assignments")
     def assignments(request: Request):
         teacher(request)
@@ -352,23 +457,26 @@ def create_app(path=None):
             .strftime("%d %b %Y, %I:%M %p IST")
         )
         return (
-            '<!doctype html><html lang="hi"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>उत्तर की प्रति</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/print.css"><script src="/print.js" defer></script><main class="paper"><nav><a href="/teacher">इनबॉक्स</a> <button id="print">प्रिंट / PDF</button></nav><h1>'
+            '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Submitted answer - Apni Kalam</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/print.css"><script type="module" src="/preferences.js"></script><script src="/print.js" defer></script><main class="paper"><nav><a href="/teacher">Inbox</a> <button id="print">Print / PDF</button></nav><h1 lang="hi">'
             + esc(snap["assignment"]["title"])
             + "</h1><p>"
             + esc(snap["pupil"]["name"])
-            + " · कक्षा "
+            + " · Class "
             + esc(snap["pupil"]["class"])
             + " · "
             + esc(dt)
-            + "</p><p>रसीद "
+            + "</p><p>Receipt "
             + esc(s["receipt"])
-            + " · संस्करण "
+            + " · Assignment version "
             + str(snap["assignment"]["version"])
-            + " · संशोधन "
+            + " · Content revision "
             + str(s["contentRevision"])
             + "</p>"
             + "".join(sections)
-            + "<footer>विद्यार्थी के स्वीकृत उत्तर · प्रति का SHA-256: <small>"
+            + '<section id="teacher-feedback" class="feedback-panel" data-receipt="'
+            + esc(s["id"])
+            + '"><h2 lang="en">Teacher notes</h2><p lang="en">Separate feedback. These notes never change the frozen answer or its hash.</p><div id="teacher-note-list"></div><p id="teacher-note-status" role="status" lang="en"></p><form id="teacher-note-form"><label for="teacher-note-text" lang="en">Add a written note (up to 500 characters)</label><textarea id="teacher-note-text" maxlength="500" required></textarea><button id="teacher-note-save" disabled lang="en">Save separate note</button></form></section><script type="module" src="/feedback.js"></script>'
+            + "<footer>Student-approved answer · Snapshot SHA-256: <small>"
             + esc(s["sha256"])
             + "</small></footer></main></html>"
         )

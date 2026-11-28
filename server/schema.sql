@@ -6,3 +6,5 @@ CREATE TABLE IF NOT EXISTS events(draft_id TEXT NOT NULL REFERENCES drafts(id), 
 CREATE TABLE IF NOT EXISTS submissions(id TEXT PRIMARY KEY, draft_id TEXT NOT NULL REFERENCES drafts(id), content_revision INTEGER NOT NULL, data TEXT NOT NULL, UNIQUE(draft_id,content_revision));
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, draft_id TEXT NOT NULL REFERENCES drafts(id), data TEXT NOT NULL, audio BLOB);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS receipt_notes(id TEXT PRIMARY KEY, submission_id TEXT NOT NULL REFERENCES submissions(id), data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS receipt_notes_submission ON receipt_notes(submission_id);

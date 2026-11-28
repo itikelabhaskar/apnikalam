@@ -1,6 +1,8 @@
 import { AudioEngine, permissionMessage } from "./audio.js";
 import * as disk from "./storage.js";
 import { newId } from "./ids.js";
+import { actionLabels, modeLabels, contextView } from "./interface.js";
+import { wireStudentFeedback } from "./student-feedback.js";
 const $ = (id) => document.getElementById(id);
 let classroom,
   draft,
@@ -23,13 +25,26 @@ let recoveringFrom = null;
 let stopping = false;
 let stopSerial = 0;
 let processingTimer = null;
+let captureRequests = 0;
+async function captureFromMicrophone(purpose) {
+  captureRequests++;
+  try {
+    return await audio.capture(purpose);
+  } finally {
+    captureRequests--;
+  }
+}
 const audio = new AudioEngine((s) => {
   $("audio-status").textContent = s;
   $("picker-audio-status").textContent = s;
   $("picker-listen").setAttribute("aria-pressed", String(audio.gate));
-  $("picker-listen").textContent = audio.gate ? "बोलना पूरा" : "नंबर बोलें";
+  $("picker-listen").textContent = audio.gate
+    ? "Done speaking"
+    : "Speak a number";
   $("mic").setAttribute("aria-pressed", String(audio.gate));
-  $("mic").textContent = audio.gate ? "माइक बंद करें" : "माइक खोलें";
+  $("mic").textContent = audio.gate ? "Finish recording" : "Start dictation";
+  $("finish").hidden = !audio.gate;
+  $("resume-audio").hidden = !pausedPlayback;
 });
 const sr = () => $("sr-mode").checked;
 try {
@@ -127,23 +142,11 @@ async function persist(acquire = false) {
   }
 }
 function modeText(mode) {
-  return (
-    {
-      idle: "आपकी बारी",
-      reading_back: "पहले सुनें",
-      awaiting_reply: "आपका निर्णय",
-      rejected: "फिर बोलें या सुधारें",
-      words: "शब्द चुनें",
-      replacement: "नया शब्द",
-      glossary: "शब्द सूची",
-      spelling: "अक्षर जोड़ें",
-      sentences: "वाक्य चुनें",
-    }[mode] || mode
-  );
+  return modeLabels[mode] || mode;
 }
 function lockControls() {
   for (const b of document.querySelectorAll(
-    "[data-action],#edit-controls button,#menu-options button,#answers button,#text-form button,#range-form button",
+    "[data-action],#edit-controls button,#repair-controls button,#more-controls button,#menu-options button,#answers button,#question-list button,#text-form button,#range-form button,#feedback-list button",
   ))
     b.disabled = busy || offline;
   $("yes").disabled = $("no").disabled =
@@ -156,6 +159,18 @@ function lockControls() {
     !recognitionReady ||
     draft?.mode === "reading_back";
   $("picker-listen").disabled = !recognitionReady || !pickerOptions.length;
+  for (const control of document.querySelectorAll("[data-requires-settled]"))
+    control.disabled = busy || offline || Boolean(draft?.proposal);
+  for (const control of document.querySelectorAll("[data-command]")) {
+    const command = control.dataset.command;
+    const needsText = ["choose_words", "inspect", "delete"].includes(command);
+    const needsSaved = ["choose_sentence", "submit"].includes(command);
+    if (
+      (needsText && !draft?.target) ||
+      (needsSaved && (!draft?.sentences.length || draft.proposal))
+    )
+      control.disabled = true;
+  }
 }
 function canAutoListen() {
   return (
@@ -181,6 +196,7 @@ function render() {
   $("start").hidden = true;
   $("picker").hidden = true;
   $("editor").hidden = false;
+  document.body.dataset.view = "editor";
   if ($("narration-control").parentElement !== $("live-settings"))
     $("live-settings").append($("narration-control"));
   $("identity").textContent =
@@ -190,16 +206,19 @@ function render() {
     " · " +
     draft.assignment.subject;
   $("assignment-title").textContent = draft.assignment.title;
-  $("revision").textContent = "सहेजा संशोधन " + draft.contentRevision;
+  $("revision").textContent = "Saved revision " + draft.contentRevision;
   $("question-number").textContent =
-    "प्रश्न " +
+    "Question " +
     (draft.question + 1) +
-    " / " +
+    " of " +
     draft.assignment.questions.length;
   $("question-text").textContent =
     draft.assignment.questions[draft.question].text;
   $("mode-label").textContent = modeText(draft.mode);
   const focusKey = document.activeElement?.dataset.focusKey;
+  contextView(draft, (text, action, extra) =>
+    button(text, () => act(action, extra)),
+  );
   $("answers").replaceChildren();
   const answers = draft.sentences.filter((s) => s.question === draft.question);
   $("empty").hidden = answers.length > 0;
@@ -210,7 +229,7 @@ function render() {
     article.append(
       node("small", "वाक्य " + (i + 1)),
       p,
-      button("वाक्य " + (i + 1) + " चुनें", () =>
+      button("Edit sentence " + (i + 1), () =>
         act("select_sentence", { sentenceId: s.id }),
       ),
     );
@@ -223,11 +242,11 @@ function render() {
   if (p) {
     $("proposal-title").textContent =
       {
-        submit: "टीचर को जाने वाली प्रति · पहले पूरी समीक्षा करें",
-        replace: "लंबित सुधार · अभी सहेजा नहीं गया",
-        delete: "यह वाक्य हटेगा · पहले पुष्टि करें",
-        undo: "इस बदलाव को वापस लेना है · पहले पुष्टि करें",
-      }[p.kind] || "लंबित बदलाव · अभी सहेजा नहीं गया";
+        submit: "Your complete assignment - review before sending",
+        replace: "Proposed repair - not yet saved",
+        delete: "Review this deletion before confirming",
+        undo: "Review this undo before confirming",
+      }[p.kind] || "Your sentence - listen before approving";
     $("proposal-before").hidden = p.kind !== "replace";
     literal($("before-text"), p.before || "");
     literal($("proposal-text"), p.text || "");
@@ -238,7 +257,7 @@ function render() {
         const answer = node("p", undefined, { class: "literal" });
         literal(
           answer,
-          q.sentences.map((s) => s.text).join("\n") || "— उत्तर खाली —",
+          q.sentences.map((s) => s.text).join("\n") || "Not answered yet",
         );
         item.append(answer);
         $("review-questions").append(item);
@@ -258,7 +277,7 @@ function render() {
   $("spelling-controls").hidden = mode !== "spelling";
   if (menu) {
     $("menu-title").textContent =
-      modeText(mode) + " · पन्ना " + (draft.page + 1);
+      modeText(mode) + " · Page " + (draft.page + 1);
     let options = [];
     if (mode === "words")
       options = draft.tokens.map((t) => ({
@@ -293,13 +312,17 @@ function render() {
     }
   }
   $("receipt").hidden = !draft.receipt;
-  if (draft.receipt)
+  if (draft.receipt) {
     $("receipt").textContent =
-      "टीचर को भेज दिया। रसीद " +
+      "Sent to your teacher. Receipt " +
       draft.receipt.receipt +
-      " · संशोधन " +
+      " · Revision " +
       draft.receipt.contentRevision +
-      ". इस प्रति में बाद के बदलाव नहीं जुड़ेंगे।";
+      ". Later edits do not change this submitted copy.";
+    const link = node("a", "Open teacher inbox");
+    link.href = "/teacher";
+    $("receipt").append(node("br"), link);
+  }
   $("mic").disabled =
     busy || offline || reviewBlocked || draft.mode === "reading_back";
   $("announcement").setAttribute("aria-live", sr() ? "polite" : "off");
@@ -532,10 +555,11 @@ async function showPicker(mode, requestPermission = false) {
   $("start").hidden = true;
   $("editor").hidden = true;
   $("picker").hidden = false;
+  document.body.dataset.view = "picker";
   if ($("narration-control").parentElement !== $("live-settings"))
     $("live-settings").append($("narration-control"));
   $("picker-title").textContent =
-    mode === "pupil" ? "अपना नाम चुनें" : "आज का काम चुनें";
+    mode === "pupil" ? "Choose your name" : "Choose an assignment";
   $("choices").replaceChildren();
   const options =
     mode === "pupil"
@@ -597,7 +621,7 @@ async function listenPicker() {
   }
   const epoch = ++captureEpoch,
     mode = pickerMode;
-  const blob = await audio.capture("menu_reply");
+  const blob = await captureFromMicrophone("menu_reply");
   if (!blob || epoch !== captureEpoch || $("picker").hidden) return;
   const result = await api(
     "/api/picker/audio",
@@ -757,7 +781,7 @@ async function listen() {
   const purpose = draft.capturePurpose;
   if (!purpose) throw new Error("पहले प्रस्ताव का पूरा पाठ सुनें।");
   const binding = { purpose, nonce: draft.nonce, baseTurnSeq: draft.turnSeq };
-  const blob = await audio.capture(purpose);
+  const blob = await captureFromMicrophone(purpose);
   if (epoch !== captureEpoch) return;
   if (!blob) {
     if (purpose === "confirmation") {
@@ -962,15 +986,29 @@ function setup() {
     "submit",
   ];
   for (const c of classroom.menus.commands) {
-    if (controls.includes(c.action))
-      $("edit-controls").append(button(c.label, () => act(c.action)));
+    if (controls.includes(c.action)) {
+      const control = button(actionLabels[c.action] || c.label, () =>
+        act(c.action),
+      );
+      control.dataset.command = c.action;
+      control.title = "Hindi command: कलम, " + c.label;
+      const container = ["glossary", "spell"].includes(c.action)
+        ? "repair-controls"
+        : ["choose_sentence", "delete", "undo"].includes(c.action)
+          ? "more-controls"
+          : "edit-controls";
+      $(container).append(control);
+    }
     $("help").append(node("p", "कलम, " + c.label));
   }
   for (const b of document.querySelectorAll("[data-action]")) {
     const command = classroom.menus.commands.find(
       (c) => c.action === b.dataset.action,
     );
-    if (command) b.textContent = command.label;
+    if (command) {
+      b.textContent = actionLabels[b.dataset.action] || command.label;
+      b.title = "Hindi command: कलम, " + command.label;
+    }
     b.onclick = () => run(() => act(b.dataset.action));
   }
   $("begin").onclick = () => run(begin);
@@ -979,8 +1017,8 @@ function setup() {
   $("english").onclick = () => {
     $("intro-en").hidden = !$("intro-en").hidden;
     $("english").textContent = $("intro-en").hidden
-      ? "English instructions"
-      : "हिन्दी निर्देश";
+      ? "How voice commands work"
+      : "Hide instructions";
     if (!$("intro-en").hidden)
       notice(
         "Use Start, choose your pupil and task. Open the microphone to speak. Hear the exact read-back, then approve or correct it. All command buttons have keyboard equivalents.",
@@ -1058,13 +1096,60 @@ function setup() {
     audio.stop();
     $("picker").hidden = true;
     $("start").hidden = false;
+    document.body.dataset.view = "start";
     $("start-settings").append($("narration-control"));
     $("begin").focus();
   };
   $("picker-listen").onclick = () => run(listenPicker);
   $("picker-stop").onclick = () => run(stop);
+  wireStudentFeedback({
+    state: () => ({
+      draft,
+      busy,
+      capturing: Boolean(
+        captureRequests ||
+        activeJob ||
+        record.audio ||
+        audio.capturePromise ||
+        audio.gate,
+      ),
+    }),
+    playNote: async (note, draftId) => {
+      if (sr()) {
+        $("announcement").textContent = note.text;
+        return;
+      }
+      captureEpoch++;
+      playEpoch++;
+      audio.stop();
+      await audio.play(
+        "/api/drafts/" +
+          encodeURIComponent(draftId) +
+          "/feedback/" +
+          encodeURIComponent(note.id) +
+          "/audio",
+      );
+    },
+  });
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") run(stop);
+    const help = document.querySelector(".header-help");
+    if (
+      e.key === "?" &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.target.closest?.(
+        "input:not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true]",
+      )
+    ) {
+      e.preventDefault();
+      help.open = !help.open;
+      help.querySelector("summary").focus();
+    }
+    if (e.key === "Escape") {
+      help.open = false;
+      run(stop);
+    }
   });
   window.addEventListener("offline", async () => {
     try {

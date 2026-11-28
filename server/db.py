@@ -353,6 +353,74 @@ class Store:
                 for r in c.execute("SELECT data FROM submissions ORDER BY rowid DESC")
             ]
 
+    def receipt_notes(self, submission_id):
+        self.submission(submission_id)
+        with self.connection() as c:
+            return [
+                json.loads(r["data"])
+                for r in c.execute(
+                    "SELECT data FROM receipt_notes WHERE submission_id=? ORDER BY rowid",
+                    (submission_id,),
+                )
+            ]
+
+    def add_receipt_note(self, submission_id, event_id, text):
+        # Append separately: the approved snapshot, receipt hash and revision never change.
+        with self.transaction() as c:
+            if not c.execute(
+                "SELECT 1 FROM submissions WHERE id=?", (submission_id,)
+            ).fetchone():
+                raise Conflict("Receipt not found")
+            previous = c.execute(
+                "SELECT data FROM receipt_notes WHERE id=?", (event_id,)
+            ).fetchone()
+            if previous:
+                note = json.loads(previous["data"])
+                if note["submissionId"] != submission_id or note["text"] != text:
+                    raise Conflict(
+                        "This note operation was already used for different content"
+                    )
+                return note
+            if (
+                c.execute(
+                    "SELECT count(*) FROM receipt_notes WHERE submission_id=?",
+                    (submission_id,),
+                ).fetchone()[0]
+                >= 100
+            ):
+                raise Capacity("This receipt already has 100 teacher notes")
+            note = {
+                "id": event_id,
+                "submissionId": submission_id,
+                "text": text,
+                "createdAt": datetime.now(timezone.utc).isoformat(),
+            }
+            c.execute(
+                "INSERT INTO receipt_notes VALUES (?,?,?)",
+                (event_id, submission_id, canonical(note)),
+            )
+            return note
+
+    def receipts_for_draft(self, draft_id):
+        with self.connection() as c:
+            return [
+                json.loads(r["data"])
+                for r in c.execute(
+                    "SELECT data FROM submissions WHERE draft_id=? ORDER BY rowid DESC",
+                    (draft_id,),
+                )
+            ]
+
+    def note_for_draft(self, draft_id, note_id):
+        with self.connection() as c:
+            row = c.execute(
+                "SELECT n.data FROM receipt_notes n JOIN submissions s ON s.id=n.submission_id WHERE s.draft_id=? AND n.id=?",
+                (draft_id, note_id),
+            ).fetchone()
+            if not row:
+                raise Conflict("Teacher note not found for this draft")
+            return json.loads(row["data"])
+
     def pupil(self, data):
         name = normal(data.get("name", ""))
         cls = normal(data.get("class", ""))

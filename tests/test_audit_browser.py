@@ -138,7 +138,7 @@ def test_voice_switch_opens_picker_without_sticky_action(review_page):
     enter(page)
     queue.append("कलम, विद्यार्थी बदलो")
     capture(page)
-    expect(page.locator("#picker-title")).to_have_text("अपना नाम चुनें")
+    expect(page.locator("#picker-title")).to_have_text("Choose your name")
     expect(page.locator("#editor")).to_be_hidden()
     assert not store.draft("p1", "a1-v1").get("switch")
 
@@ -174,8 +174,10 @@ def test_teacher_refresh_preserves_in_progress_version_and_roster(review_page):
     expect(page.locator("#family")).to_have_value("a1-v1")
     expect(page.locator("#title")).to_have_value("संशोधित विज्ञान")
     expect(page.locator('#pupils input[value="p2"]')).not_to_be_checked()
-    page.locator("#assignment-form").get_by_role("button", name="नया संस्करण सहेजें").click()
-    expect(page.locator("#message")).to_contain_text("संस्करण 2")
+    page.locator("#assignment-form").get_by_role(
+        "button", name="Save new version"
+    ).click()
+    expect(page.locator("#message")).to_contain_text("Version 2")
     updated = [
         a for a in store.classroom()["assignments"] if a["title"] == "संशोधित विज्ञान"
     ]
@@ -292,7 +294,7 @@ def test_late_picker_selection_cannot_replace_the_newer_choice(review_page):
     page, _, _, _, _ = review_page
     page.locator("#begin").click()
     page.locator("#choices button").first.click()
-    expect(page.locator("#picker-title")).to_have_text("आज का काम चुनें")
+    expect(page.locator("#picker-title")).to_have_text("Choose an assignment")
     held = []
 
     def pause_first(route):

@@ -36,18 +36,18 @@ function run(fn) {
 function question(q = { text: "", glossary: [] }) {
   const box = el("div");
   box.className = "question-form";
-  const label = el("label", "प्रश्न"),
+  const label = el("label", "Question text"),
     input = el("textarea");
   input.required = true;
   input.maxLength = 1000;
   input.value = q.text;
   label.append(input);
-  const gl = el("label", "शब्द सूची · एक शब्द प्रति पंक्ति"),
+  const gl = el("label", "Exact word list - one spelling per line"),
     list = el("textarea");
   list.rows = 4;
   list.value = q.glossary.map((g) => g.literal + " | " + g.label).join("\n");
   gl.append(list);
-  const remove = el("button", "प्रश्न हटाएँ");
+  const remove = el("button", "Remove question");
   remove.type = "button";
   remove.onclick = () => box.remove();
   box.append(label, gl, remove);
@@ -79,18 +79,19 @@ async function load() {
   $("desk").hidden = false;
   $("inbox").replaceChildren();
   if (!submissions.length)
-    $("inbox").textContent = "अभी कोई उत्तर नहीं आया है।";
+    $("inbox").textContent =
+      "No answers submitted yet. Approved work will appear here.";
   for (const s of submissions) {
     const a = el(
       "a",
       s.snapshot.pupil.name +
         " · " +
         s.snapshot.assignment.title +
-        " · संस्करण " +
+        " · Version " +
         s.snapshot.assignment.version +
         " · " +
         s.receipt +
-        " · संशोधन " +
+        " · Revision " +
         s.contentRevision,
     );
     a.href = "/teacher/print/" + encodeURIComponent(s.id);
@@ -110,7 +111,7 @@ async function load() {
   }
   $("assignments").replaceChildren();
   $("family").replaceChildren();
-  const initial = el("option", "नया काम");
+  const initial = el("option", "New assignment");
   initial.value = "";
   $("family").append(initial);
   for (const a of classroom.assignments) {
@@ -118,14 +119,14 @@ async function load() {
       el(
         "p",
         a.title +
-          " · संस्करण " +
+          " · Version " +
           a.version +
           " · " +
           a.questions.length +
-          " प्रश्न",
+          " questions",
       ),
     );
-    const option = el("option", a.title + " · संस्करण " + a.version);
+    const option = el("option", a.title + " · Version " + a.version);
     option.value = a.id;
     $("family").append(option);
   }
@@ -198,7 +199,7 @@ $("assignment-form").onsubmit = run(async () => {
         (c) => c.value,
       ),
     });
-    $("message").textContent = "काम सहेजा गया। संस्करण " + result.version;
+    $("message").textContent = "Assignment saved. Version " + result.version;
     await load();
     if ($("family").value === source) $("family").value = result.id;
   } finally {
@@ -212,14 +213,15 @@ $("pupil-form").onsubmit = run(async () => {
     class: $("pupil-class").value,
   });
   $("pupil-form").reset();
-  $("message").textContent = "विद्यार्थी जोड़ा गया।";
+  $("message").textContent = "Student added.";
   await load();
 });
+$("login-form").querySelector("button").disabled = false;
 run(async () => {
   const c = await api("/api/classroom");
   $("demo").textContent = c.demoPassword
-    ? "काल्पनिक डेमो कक्षा का पासवर्ड: " + c.demoPassword
-    : "स्कूल का निर्धारित टीचर पासवर्ड डालें।";
+    ? "Fictional demo classroom password: " + c.demoPassword
+    : "Enter your school's teacher password.";
   try {
     await load();
   } catch (e) {

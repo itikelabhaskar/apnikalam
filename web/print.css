@@ -19,6 +19,16 @@
   .paper nav {
     display: none;
   }
+  #teacher-note-form,
+  #teacher-note-status {
+    display: none;
+  }
+  .display-settings {
+    display: none;
+  }
+  :root[data-text-size] {
+    font-size: 12pt;
+  }
   .paper h1 {
     font-size: 20pt;
   }

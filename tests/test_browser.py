@@ -30,14 +30,14 @@ def test_offline_cancelled_recovery_never_creates_proposal():
         browser = p.chromium.launch()
         page = browser.new_page()
         page.goto(base)
-        page.get_by_label("स्क्रीन रीडर से सुनें").check()
-        page.get_by_role("button", name="शुरू करें", exact=True).click()
+        page.get_by_label("Use screen reader").check()
+        page.get_by_role("button", name="Open my classroom", exact=True).click()
         page.get_by_role("button", name="2. रवि", exact=True).click()
         page.get_by_role(
             "button", name="2. मेरे गाँव की बात · संस्करण 1", exact=True
         ).click()
-        page.get_by_role("button", name="रद्द करो", exact=True).click()
-        expect(page.locator("#mode-label")).to_have_text("आपकी बारी")
+        page.get_by_role("button", name="Cancel change", exact=True).click()
+        expect(page.locator("#mode-label")).to_have_text("Ready for your words")
         d = page.request.post(
             base + "/api/drafts", data={"pupilId": "p2", "assignmentId": "a2-v1"}
         ).json()
@@ -83,18 +83,20 @@ def test_offline_cancelled_recovery_never_creates_proposal():
 
         page.route("**/audio/" + job, delay)
         page.reload()
-        page.get_by_role("button", name="पिछला काम खोलें", exact=True).click()
+        page.get_by_role("button", name="Resume previous work", exact=True).click()
         page.wait_for_timeout(1200)
         page.context.set_offline(True)
-        page.get_by_role("button", name="रोकें (Esc)", exact=True).click()
+        page.get_by_role("button", name="Stop (Esc)", exact=True).click()
         page.wait_for_timeout(200)
         page.context.set_offline(False)
         page.unroute("**/audio/" + job, delay)
-        page.get_by_role("button", name="कनेक्शन फिर जोड़ें", exact=True).click()
-        expect(
-            page.get_by_role("button", name="कनेक्शन फिर जोड़ें", exact=True)
-        ).to_be_hidden(timeout=10000)
-        expect(page.locator("#mode-label")).to_have_text("आपकी बारी", timeout=10000)
+        page.get_by_role("button", name="Reconnect", exact=True).click()
+        expect(page.get_by_role("button", name="Reconnect", exact=True)).to_be_hidden(
+            timeout=10000
+        )
+        expect(page.locator("#mode-label")).to_have_text(
+            "Ready for your words", timeout=10000
+        )
         assert page.request.get(url).json()["status"] == "cancelled"
         expect(page.locator("#proposal")).to_be_hidden()
         browser.close()
@@ -112,19 +114,21 @@ def test_insecure_http_keeps_keyboard_fallback_functional():
         page = browser.new_page()
         page.goto(base)
         assert not page.evaluate("isSecureContext")
-        page.get_by_label("स्क्रीन रीडर से सुनें").check()
-        page.get_by_role("button", name="शुरू करें", exact=True).click()
+        page.get_by_label("Use screen reader").check()
+        page.get_by_role("button", name="Open my classroom", exact=True).click()
         page.get_by_role("button", name="1. आशा", exact=True).click()
         page.get_by_role(
             "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
         ).click()
-        page.get_by_role("button", name="रद्द करो", exact=True).click()
-        page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
-        page.get_by_label("कीबोर्ड से वाक्य").fill("माइक के बिना भी मेरे शब्द")
-        page.get_by_role("button", name="पाठ सुनें", exact=True).click()
+        page.get_by_role("button", name="Cancel change", exact=True).click()
+        page.get_by_text("Type instead", exact=True).click()
+        page.get_by_label("Your sentence").fill("माइक के बिना भी मेरे शब्द")
+        page.get_by_role("button", name="Read back this text", exact=True).click()
         expect(page.locator("#proposal-text")).to_have_text("माइक के बिना भी मेरे शब्द")
-        page.get_by_role("button", name="पढ़ लिया, जवाब दें", exact=True).click()
-        page.get_by_role("button", name="हाँ, स्वीकार करें", exact=True).click()
+        page.get_by_role(
+            "button", name="I've read it - enable reply", exact=True
+        ).click()
+        page.locator("#yes").click()
         expect(page.locator("#answers")).to_contain_text("माइक के बिना भी मेरे शब्द")
         browser.close()
 
@@ -162,13 +166,13 @@ def test_stop_while_readback_ack_is_pending_does_not_reopen_capture():
             lambda r: r.fulfill(content_type="audio/wav", body=buffer.getvalue()),
         )
         page.goto(os.getenv("APP_URL", "http://localhost:8080"))
-        page.get_by_role("button", name="शुरू करें", exact=True).click()
+        page.get_by_role("button", name="Open my classroom", exact=True).click()
         page.get_by_role("button", name="1. आशा", exact=True).click()
         page.get_by_role(
             "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
         ).click()
-        page.get_by_role("button", name="रद्द करो", exact=True).click()
-        page.get_by_role("button", name="रोकें (Esc)", exact=True).click()
+        page.get_by_role("button", name="Cancel change", exact=True).click()
+        page.get_by_role("button", name="Stop (Esc)", exact=True).click()
 
         def delay(route):
             body = json.loads(route.request.post_data)
@@ -178,17 +182,17 @@ def test_stop_while_readback_ack_is_pending_does_not_reopen_capture():
                 route.continue_()
 
         page.route("**/api/drafts/*/turns", delay)
-        page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
-        page.get_by_label("कीबोर्ड से वाक्य").fill("रुकने का परीक्षण")
-        page.get_by_role("button", name="पाठ सुनें", exact=True).click()
+        page.get_by_text("Type instead", exact=True).click()
+        page.get_by_label("Your sentence").fill("रुकने का परीक्षण")
+        page.get_by_role("button", name="Read back this text", exact=True).click()
         for _ in range(100):
             page.wait_for_timeout(50)
             if held:
                 break
         assert held
-        page.get_by_role("button", name="रोकें (Esc)", exact=True).click()
+        page.get_by_role("button", name="Stop (Esc)", exact=True).click()
         held[0][0].fulfill(response=held[0][1])
-        expect(page.locator("#mode-label")).to_have_text("आपका निर्णय")
+        expect(page.locator("#mode-label")).to_have_text("Your decision")
         page.wait_for_timeout(800)
         assert page.locator("#mic").get_attribute("aria-pressed") != "true"
         browser.close()
@@ -226,30 +230,30 @@ def test_app_narration_opens_next_turn_after_readback_and_save():
             lambda route: route.fulfill(content_type="audio/wav", body=wav.getvalue()),
         )
         page.goto(os.getenv("APP_URL", "http://localhost:8080"))
-        page.get_by_role("button", name="शुरू करें", exact=True).click()
+        page.get_by_role("button", name="Open my classroom", exact=True).click()
         expect(page.locator("#picker-listen")).to_have_attribute(
             "aria-pressed", "true", timeout=10000
         )
-        page.get_by_role("button", name="रोकें", exact=True).click()
+        page.get_by_role("button", name="Stop", exact=True).click()
         page.get_by_role("button", name="1. आशा", exact=True).click()
         page.get_by_role(
             "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
         ).click()
-        page.get_by_role("button", name="रद्द करो", exact=True).click()
-        page.get_by_role("button", name="रोकें (Esc)", exact=True).click()
-        page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
-        page.get_by_label("कीबोर्ड से वाक्य").fill("अपना लिखा वाक्य")
-        page.get_by_role("button", name="पाठ सुनें", exact=True).click()
-        expect(page.locator("#mode-label")).to_have_text("आपका निर्णय", timeout=10000)
+        page.get_by_role("button", name="Cancel change", exact=True).click()
+        page.get_by_role("button", name="Stop (Esc)", exact=True).click()
+        page.get_by_text("Type instead", exact=True).click()
+        page.get_by_label("Your sentence").fill("अपना लिखा वाक्य")
+        page.get_by_role("button", name="Read back this text", exact=True).click()
+        expect(page.locator("#mode-label")).to_have_text("Your decision", timeout=10000)
         expect(page.locator("#mic")).to_have_attribute(
             "aria-pressed", "true", timeout=10000
         )
-        page.get_by_role("button", name="हाँ, स्वीकार करें", exact=True).click()
-        expect(page.locator("#mode-label")).to_have_text("आपकी बारी")
+        page.locator("#yes").click()
+        expect(page.locator("#mode-label")).to_have_text("Ready for your words")
         expect(page.locator("#mic")).to_have_attribute(
             "aria-pressed", "true", timeout=10000
         )
-        page.get_by_role("button", name="रोकें (Esc)", exact=True).click()
+        page.get_by_role("button", name="Stop (Esc)", exact=True).click()
         browser.close()
 
 
@@ -268,14 +272,14 @@ def test_conflict_requires_readback_in_this_tab():
         )
         page = browser.new_page()
         page.goto(base)
-        page.get_by_label("स्क्रीन रीडर से सुनें").check()
-        page.get_by_role("button", name="शुरू करें", exact=True).click()
+        page.get_by_label("Use screen reader").check()
+        page.get_by_role("button", name="Open my classroom", exact=True).click()
         page.get_by_role("button", name="1. आशा", exact=True).click()
         page.get_by_role(
             "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
         ).click()
-        page.get_by_role("button", name="रद्द करो", exact=True).click()
-        expect(page.locator("#mode-label")).to_have_text("आपकी बारी")
+        page.get_by_role("button", name="Cancel change", exact=True).click()
+        expect(page.locator("#mode-label")).to_have_text("Ready for your words")
         d = page.request.post(
             base + "/api/drafts", data={"pupilId": "p1", "assignmentId": "a1-v1"}
         ).json()
@@ -300,14 +304,12 @@ def test_conflict_requires_readback_in_this_tab():
             proposalId=d["proposal"]["id"],
             promptNonce=d["proposal"]["promptNonce"],
         )
-        page.get_by_role("button", name="मदद", exact=True).click()
+        page.get_by_role("button", name="Hear command help", exact=True).click()
         expect(page.locator("#notice")).to_contain_text("फिर सुनें")
+        expect(page.locator("#yes")).to_be_disabled()
+        page.get_by_role("button", name="Read again", exact=True).click()
         expect(
-            page.get_by_role("button", name="हाँ, स्वीकार करें", exact=True)
-        ).to_be_disabled()
-        page.get_by_role("button", name="दोबारा पढ़ो", exact=True).click()
-        expect(
-            page.get_by_role("button", name="पढ़ लिया, जवाब दें", exact=True)
+            page.get_by_role("button", name="I've read it - enable reply", exact=True)
         ).to_be_visible()
         browser.close()
 
@@ -379,24 +381,26 @@ def test_teacher_authors_assignment_and_new_version():
         browser = p.chromium.launch()
         page = browser.new_page()
         page.goto(os.getenv("APP_URL", "http://localhost:8080") + "/teacher")
-        page.get_by_label("टीचर पासवर्ड").fill("demo-kalam")
-        page.get_by_role("button", name="लॉग इन", exact=True).click()
-        page.get_by_label("नाम", exact=True).fill("मीरा")
-        page.get_by_label("कक्षा", exact=True).fill("11")
-        page.get_by_role("button", name="विद्यार्थी सहेजें", exact=True).click()
-        expect(page.locator("#message")).to_have_text("विद्यार्थी जोड़ा गया।")
-        page.get_by_label("काम का नाम").fill(title)
-        page.get_by_label("विषय", exact=True).fill("विज्ञान")
+        page.get_by_label("Teacher password").fill("demo-kalam")
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        page.get_by_label("Student name", exact=True).fill("मीरा")
+        page.get_by_label("Class", exact=True).fill("11")
+        page.get_by_role("button", name="Save student", exact=True).click()
+        expect(page.locator("#message")).to_have_text("Student added.")
+        page.get_by_label("Assignment title").fill(title)
+        page.get_by_label("Subject", exact=True).fill("विज्ञान")
         page.locator("#questions textarea").nth(0).fill("अपने शब्दों में आज का अनुभव लिखिए।")
         page.locator("#questions textarea").nth(1).fill(
             "DNA | अंग्रेज़ी बड़े अक्षर डी एन ए\nनदी | न द बड़ी ई की मात्रा"
         )
-        page.get_by_role("button", name="नया संस्करण सहेजें", exact=True).click()
-        expect(page.locator("#assignments")).to_contain_text(title + " · संस्करण 1")
-        page.get_by_label("नया या पुराना काम").select_option(label=title + " · संस्करण 1")
+        page.get_by_role("button", name="Save new version", exact=True).click()
+        expect(page.locator("#assignments")).to_contain_text(title + " · Version 1")
+        page.get_by_label("New assignment or existing version").select_option(
+            label=title + " · Version 1"
+        )
         page.locator("#questions textarea").nth(0).fill("दूसरा अनुभव लिखिए।")
-        page.get_by_role("button", name="नया संस्करण सहेजें", exact=True).click()
-        expect(page.locator("#assignments")).to_contain_text(title + " · संस्करण 2")
+        page.get_by_role("button", name="Save new version", exact=True).click()
+        expect(page.locator("#assignments")).to_contain_text(title + " · Version 2")
         browser.close()
 
 
@@ -434,29 +438,27 @@ def test_stop_resume_restarts_only_current_segment(tmp_path):
 
         page.route("**/api/read/**", read)
         page.goto(os.getenv("APP_URL", "http://localhost:8080"))
-        page.get_by_role("button", name="शुरू करें", exact=True).click()
+        page.get_by_role("button", name="Open my classroom", exact=True).click()
         page.get_by_role("button", name="1. आशा", exact=True).click()
         page.get_by_role(
             "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
         ).click()
-        page.get_by_role("button", name="रद्द करो", exact=True).click()
+        page.get_by_role("button", name="Cancel change", exact=True).click()
         page.wait_for_timeout(1600)
-        page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
-        page.get_by_label("कीबोर्ड से वाक्य").fill("अपना वाक्य")
+        page.get_by_text("Type instead", exact=True).click()
+        page.get_by_label("Your sentence").fill("अपना वाक्य")
         reads.clear()
-        page.get_by_role("button", name="पाठ सुनें", exact=True).click()
+        page.get_by_role("button", name="Read back this text", exact=True).click()
         page.wait_for_timeout(1400)
         assert len(reads) == 2, reads
         current = reads[-1]
-        page.get_by_role("button", name="रोकें (Esc)", exact=True).click()
-        assert page.get_by_role(
-            "button", name="हाँ, स्वीकार करें", exact=True
-        ).is_disabled()
-        page.get_by_role("button", name="आवाज़ फिर चलाएँ", exact=True).click()
+        page.get_by_role("button", name="Stop (Esc)", exact=True).click()
+        assert page.locator("#yes").is_disabled()
+        page.get_by_role("button", name="Resume audio", exact=True).click()
         page.wait_for_timeout(200)
         assert reads[-1] == current, reads
-        page.get_by_role("button", name="रोकें (Esc)", exact=True).click()
-        expect(page.locator("#mode-label")).to_have_text("पहले सुनें")
+        page.get_by_role("button", name="Stop (Esc)", exact=True).click()
+        expect(page.locator("#mode-label")).to_have_text("Listen and review")
         browser.close()
 
 
@@ -476,50 +478,54 @@ def test_pupil_teacher_keyboard_flow():
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(os.getenv("APP_URL", "http://localhost:8080"))
-        page.get_by_label("स्क्रीन रीडर से सुनें").check()
-        page.get_by_role("button", name="शुरू करें", exact=True).click()
+        page.get_by_label("Use screen reader").check()
+        page.get_by_role("button", name="Open my classroom", exact=True).click()
         page.get_by_role("button", name="1. आशा", exact=True).click()
         page.get_by_role(
             "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
         ).click()
-        page.get_by_role("button", name="रद्द करो", exact=True).click()
-        expect(page.locator("#mode-label")).to_have_text("आपकी बारी")
-        page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
+        page.get_by_role("button", name="Cancel change", exact=True).click()
+        expect(page.locator("#mode-label")).to_have_text("Ready for your words")
+        page.get_by_text("Type instead", exact=True).click()
         page.evaluate(
             "window.announcements=0;new MutationObserver(records=>window.announcements+=records.length).observe(document.getElementById('announcement'),{childList:true})"
         )
-        page.get_by_label("कीबोर्ड से वाक्य").fill("नदी के पास photo synthesis है।")
-        page.get_by_role("button", name="पाठ सुनें", exact=True).click()
+        page.get_by_label("Your sentence").fill("नदी के पास photo synthesis है।")
+        page.get_by_role("button", name="Read back this text", exact=True).click()
         expect(page.locator("#proposal-text")).to_have_text(
             "नदी के पास photo synthesis है।"
         )
-        assert page.get_by_role(
-            "button", name="हाँ, स्वीकार करें", exact=True
-        ).is_disabled()
+        assert page.locator("#yes").is_disabled()
         assert page.evaluate("window.announcements") == 1
-        page.get_by_role("button", name="पढ़ लिया, जवाब दें", exact=True).click()
-        page.get_by_role("button", name="नहीं, बदलना है", exact=True).click()
-        page.get_by_role("button", name="शब्द चुनो", exact=True).click()
-        page.get_by_label("पहला शब्द").fill("4")
-        page.get_by_label("आखिरी शब्द").fill("5")
-        page.get_by_role("button", name="सीमा चुनें", exact=True).click()
-        page.get_by_role("button", name="सूची", exact=True).click()
+        page.get_by_role(
+            "button", name="I've read it - enable reply", exact=True
+        ).click()
+        page.get_by_role("button", name="Change it", exact=True).click()
+        page.get_by_role("button", name="Repair words", exact=True).click()
+        page.get_by_label("First word").fill("4")
+        page.get_by_label("Last word").fill("5")
+        page.get_by_role("button", name="Select word range", exact=True).click()
+        page.get_by_role("button", name="Teacher's word list", exact=True).click()
         page.get_by_role(
             "button", name="1. अंग्रेज़ी छोटे अक्षर photosynthesis", exact=True
         ).click()
-        page.get_by_role("button", name="पढ़ लिया, जवाब दें", exact=True).click()
-        page.get_by_role("button", name="हाँ, स्वीकार करें", exact=True).click()
-        page.get_by_role("button", name="जमा करो", exact=True).click()
-        page.get_by_role("button", name="पढ़ लिया, जवाब दें", exact=True).click()
-        page.get_by_role("button", name="हाँ, स्वीकार करें", exact=True).click()
+        page.get_by_role(
+            "button", name="I've read it - enable reply", exact=True
+        ).click()
+        page.locator("#yes").click()
+        page.get_by_role("button", name="Review assignment", exact=True).click()
+        page.get_by_role(
+            "button", name="I've read it - enable reply", exact=True
+        ).click()
+        page.locator("#yes").click()
         page.get_by_text("AK-", exact=False).first.wait_for()
         page.reload()
-        expect(page.get_by_label("स्क्रीन रीडर से सुनें")).to_be_checked()
-        page.get_by_role("button", name="पिछला काम खोलें", exact=True).click()
+        expect(page.get_by_label("Use screen reader")).to_be_checked()
+        page.get_by_role("button", name="Resume previous work", exact=True).click()
         expect(page.locator("#answers")).to_contain_text("नदी के पास photosynthesis है।")
         page.goto(os.getenv("APP_URL", "http://localhost:8080") + "/teacher")
-        page.get_by_label("टीचर पासवर्ड").fill("demo-kalam")
-        page.get_by_role("button", name="लॉग इन", exact=True).click()
+        page.get_by_label("Teacher password").fill("demo-kalam")
+        page.get_by_role("button", name="Sign in", exact=True).click()
         page.locator("#inbox a").first.click()
         assert (
             "नदी के पास photosynthesis है।" in page.locator(".answer").first.inner_text()
@@ -559,15 +565,15 @@ def test_lost_ack_replays_single_outbox_without_duplicate():
         )
         page = browser.new_page()
         page.goto(os.getenv("APP_URL", "http://localhost:8080"))
-        page.get_by_label("स्क्रीन रीडर से सुनें").check()
-        page.get_by_role("button", name="शुरू करें", exact=True).click()
+        page.get_by_label("Use screen reader").check()
+        page.get_by_role("button", name="Open my classroom", exact=True).click()
         page.get_by_role("button", name="2. रवि", exact=True).click()
         page.get_by_role(
             "button", name="2. मेरे गाँव की बात · संस्करण 1", exact=True
         ).click()
-        page.get_by_role("button", name="रद्द करो", exact=True).click()
-        expect(page.locator("#mode-label")).to_have_text("आपकी बारी")
-        page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
+        page.get_by_role("button", name="Cancel change", exact=True).click()
+        expect(page.locator("#mode-label")).to_have_text("Ready for your words")
+        page.get_by_text("Type instead", exact=True).click()
         lost = []
 
         def lose_ack(route):
@@ -580,19 +586,15 @@ def test_lost_ack_replays_single_outbox_without_duplicate():
                 route.continue_()
 
         page.route("**/api/drafts/*/turns", lose_ack)
-        page.get_by_label("कीबोर्ड से वाक्य").fill("रसीद खोने पर भी एक ही लंबित वाक्य")
-        page.get_by_role("button", name="पाठ सुनें", exact=True).click()
-        expect(
-            page.get_by_role("button", name="कनेक्शन फिर जोड़ें", exact=True)
-        ).to_be_visible()
+        page.get_by_label("Your sentence").fill("रसीद खोने पर भी एक ही लंबित वाक्य")
+        page.get_by_role("button", name="Read back this text", exact=True).click()
+        expect(page.get_by_role("button", name="Reconnect", exact=True)).to_be_visible()
         page.reload()
-        page.get_by_role("button", name="पिछला काम खोलें", exact=True).click()
+        page.get_by_role("button", name="Resume previous work", exact=True).click()
         expect(page.locator("#proposal-text")).to_have_text(
             "रसीद खोने पर भी एक ही लंबित वाक्य"
         )
-        expect(
-            page.get_by_role("button", name="हाँ, स्वीकार करें", exact=True)
-        ).to_be_disabled()
+        expect(page.locator("#yes")).to_be_disabled()
         assert len(lost) == 1
         browser.close()
 
@@ -638,27 +640,31 @@ def test_real_asr_through_audio_worklet_with_synthetic_microphone(tmp_path):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(os.getenv("APP_URL", "http://localhost:8080"))
-        page.get_by_label("स्क्रीन रीडर से सुनें").check()
-        page.get_by_role("button", name="शुरू करें", exact=True).click()
+        page.get_by_label("Use screen reader").check()
+        page.get_by_role("button", name="Open my classroom", exact=True).click()
         page.get_by_role("button", name="2. रवि", exact=True).click()
         page.get_by_role(
             "button", name="1. हमारे आसपास का विज्ञान · संस्करण 1", exact=True
         ).click()
-        page.get_by_role("button", name="रद्द करो", exact=True).click()
-        expect(page.locator("#mode-label")).to_have_text("आपकी बारी")
-        page.get_by_role("button", name="माइक खोलें", exact=True).click()
-        expect(page.locator("#mode-label")).to_have_text("पहले सुनें", timeout=120000)
+        page.get_by_role("button", name="Cancel change", exact=True).click()
+        expect(page.locator("#mode-label")).to_have_text("Ready for your words")
+        page.get_by_role("button", name="Start dictation", exact=True).click()
+        expect(page.locator("#mode-label")).to_have_text(
+            "Listen and review", timeout=120000
+        )
         recognised = page.locator("#proposal-text").inner_text()
         assert recognised.strip()
-        assert page.get_by_role(
-            "button", name="हाँ, स्वीकार करें", exact=True
-        ).is_disabled()
-        page.get_by_role("button", name="पढ़ लिया, जवाब दें", exact=True).click()
-        page.get_by_role("button", name="हाँ, स्वीकार करें", exact=True).click()
+        assert page.locator("#yes").is_disabled()
+        page.get_by_role(
+            "button", name="I've read it - enable reply", exact=True
+        ).click()
+        page.locator("#yes").click()
         expect(page.locator("#answers")).to_contain_text(recognised)
-        page.get_by_role("button", name="जमा करो", exact=True).click()
-        page.get_by_role("button", name="पढ़ लिया, जवाब दें", exact=True).click()
-        page.get_by_role("button", name="हाँ, स्वीकार करें", exact=True).click()
+        page.get_by_role("button", name="Review assignment", exact=True).click()
+        page.get_by_role(
+            "button", name="I've read it - enable reply", exact=True
+        ).click()
+        page.locator("#yes").click()
         expect(page.locator("#receipt")).to_be_visible()
         expect(page.locator("#receipt")).to_contain_text("AK-")
         import re
@@ -667,8 +673,8 @@ def test_real_asr_through_audio_worklet_with_synthetic_microphone(tmp_path):
             r"AK-[A-F0-9]+", page.locator("#receipt").inner_text()
         ).group()
         page.goto(os.getenv("APP_URL", "http://localhost:8080") + "/teacher")
-        page.get_by_label("टीचर पासवर्ड").fill("demo-kalam")
-        page.get_by_role("button", name="लॉग इन", exact=True).click()
+        page.get_by_label("Teacher password").fill("demo-kalam")
+        page.get_by_role("button", name="Sign in", exact=True).click()
         page.get_by_role("link", name=re.compile(re.escape(receipt))).click()
         expect(page.locator(".answer").first).to_contain_text(recognised)
         print("SYNTHETIC microphone real ASR transcript:", recognised)

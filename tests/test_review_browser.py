@@ -104,7 +104,7 @@ def review_page(tmp_path, monkeypatch):
               AudioBufferSourceNode.prototype.start=function(...args){this.playbackRate.value=8;return start.apply(this,args);};
             }""")
             page.goto(url)
-            page.get_by_label("स्क्रीन रीडर से सुनें").check()
+            page.get_by_label("Use screen reader").check()
             page.wait_for_function(
                 "()=>!document.querySelector('#speech-health').textContent.includes('जाँची')"
             )
@@ -113,7 +113,7 @@ def review_page(tmp_path, monkeypatch):
 
 
 def enter(page):
-    page.get_by_role("button", name="शुरू करें", exact=True).click()
+    page.get_by_role("button", name="Open my classroom", exact=True).click()
     page.get_by_role("button", name="1. आशा", exact=True).click()
     page.locator("#choices button").first.click()
     expect(page.locator("#editor")).to_be_visible()
@@ -193,12 +193,12 @@ def test_spoken_yes_reaches_approval_through_the_controller(review_page):
 def test_refused_button_and_spoken_menu_reply_do_not_block_capture(review_page):
     page, url, store, queue, seen = review_page
     enter(page)
-    page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
+    page.get_by_text("Type instead", exact=True).click()
     page.locator("#typed-text").fill("भारत एक महान देश है")
-    page.get_by_role("button", name="पाठ सुनें", exact=True).click()
-    page.get_by_role("button", name="शब्द चुनो", exact=True).click()
+    page.get_by_role("button", name="Read back this text", exact=True).click()
+    page.get_by_role("button", name="Repair words", exact=True).click()
     page.locator('[data-action="page_previous"]').click()
-    expect(page.locator("#mode-label")).to_have_text("शब्द चुनें")
+    expect(page.locator("#mode-label")).to_have_text("Select words")
     expect(page.locator("#mic")).to_be_enabled()
     narration(page)
     queue.append("गलत नंबर")
@@ -214,7 +214,7 @@ def test_refused_button_and_spoken_menu_reply_do_not_block_capture(review_page):
     queue.append("एक")
     capture(page)
     try:
-        expect(page.locator("#mode-label")).to_have_text("नया शब्द")
+        expect(page.locator("#mode-label")).to_have_text("Choose a replacement")
     except AssertionError:
         raise AssertionError(
             {
@@ -234,7 +234,7 @@ def test_start_cannot_discard_a_retained_recording(review_page):
         d,
     )
     page.reload()
-    page.get_by_role("button", name="शुरू करें", exact=True).click()
+    page.get_by_role("button", name="Open my classroom", exact=True).click()
     expect(page.locator("#notice")).to_contain_text("पहले पिछला काम खोलें")
     expect(page.locator("#picker")).to_be_hidden()
     assert page.evaluate(
@@ -254,7 +254,7 @@ def test_picker_refetches_and_labels_the_current_assignment_version(review_page)
             "pupils": ["p1"],
         }
     )
-    page.get_by_role("button", name="शुरू करें", exact=True).click()
+    page.get_by_role("button", name="Open my classroom", exact=True).click()
     page.get_by_role("button", name="1. आशा", exact=True).click()
     expect(page.locator("#choices button").first).to_contain_text("संस्करण 2")
     assert "संस्करण 1" not in page.locator("#choices button").first.inner_text()
@@ -268,9 +268,9 @@ def test_an_offline_browser_signal_does_not_block_a_reachable_local_server(revie
     page, url, store, queue, seen = review_page
     enter(page)
     page.evaluate("()=>window.dispatchEvent(new Event('offline'))")
-    page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
+    page.get_by_text("Type instead", exact=True).click()
     page.locator("#typed-text").fill("स्थानीय काम जारी है")
-    page.get_by_role("button", name="पाठ सुनें", exact=True).click()
+    page.get_by_role("button", name="Read back this text", exact=True).click()
     expect(page.locator("#proposal-text")).to_contain_text("स्थानीय काम जारी है")
 
 
@@ -283,9 +283,9 @@ def test_server_error_exposes_reconnect_and_replays_the_same_event(review_page):
             status=503, json={"detail": "सेवा अस्थायी रूप से उपलब्ध नहीं"}
         ),
     )
-    page.get_by_text("कीबोर्ड विकल्प", exact=True).click()
+    page.get_by_text("Type instead", exact=True).click()
     page.locator("#typed-text").fill("रसीद की प्रतीक्षा")
-    page.get_by_role("button", name="पाठ सुनें", exact=True).click()
+    page.get_by_role("button", name="Read back this text", exact=True).click()
     expect(page.locator("#reconnect")).to_be_visible()
     expect(page.locator("#notice")).to_have_attribute("aria-live", "polite")
     assert page.evaluate(
@@ -345,7 +345,7 @@ def test_wait_notice_does_not_abandon_a_running_recognition(review_page):
             break
         page.wait_for_timeout(20)
     assert held
-    page.get_by_role("button", name="मदद", exact=True).click()
+    page.get_by_role("button", name="Hear command help", exact=True).click()
     held[0].continue_()
     expect(page.locator("#proposal-text")).to_contain_text("मेरे अपने शब्द")
     outbox_clear(page)

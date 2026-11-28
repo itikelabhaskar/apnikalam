@@ -10,6 +10,8 @@ Original application/domain/UI code was created for this hackathon. No answer ge
 | Whisper small, CTranslate2 conversion by Systran | MIT · https://huggingface.co/Systran/faster-whisper-small/tree/536b0662742c02347bc0e980a01041f333bce120 · https://github.com/openai/whisper |
 | eSpeak NG, Debian package (invoked as a separate executable) | GPL-3.0-or-later · https://github.com/espeak-ng/espeak-ng · source https://sources.debian.org/src/espeak-ng/ |
 | Noto Sans Devanagari variable font | SIL Open Font License 1.1 · bundled licence [web/fonts/OFL.txt](web/fonts/OFL.txt) · https://github.com/google/fonts/tree/main/ofl/notosansdevanagari |
+| Lora variable Latin font | SIL Open Font License 1.1 · [bundled licence](web/fonts/lora-OFL.txt) · https://github.com/google/fonts/tree/main/ofl/lora |
+| DM Sans variable Latin font | SIL Open Font License 1.1 · [bundled licence](web/fonts/dm-sans-OFL.txt) · https://github.com/google/fonts/tree/main/ofl/dmsans |
 | FastAPI / Starlette / Uvicorn / HTTPX | MIT / BSD-3-Clause / BSD-3-Clause / BSD-3-Clause; exact versions in requirements.lock |
 | PyAV / ONNX Runtime / NumPy / Hugging Face Hub / tokenizers | BSD-3-Clause / MIT / BSD-3-Clause / Apache-2.0 / Apache-2.0; transitive dependencies pinned in requirements.lock |
 | Playwright / pytest (test image only) | Apache-2.0 / MIT |
