@@ -1,0 +1,49 @@
+{
+  "schema": "speech-adaptation-run/1",
+  "run_id": "20261128-run01",
+  "seed": 127,
+  "phone_target": {"model": "Google Pixel 7 Pro", "source": "owner", "OS_and_memory_actual": "not yet measured", "runtime": "Android native artifact; host timings are separate"},
+  "dataset": {
+    "repo": "dianavdavidson/MUCS-Hinglish",
+    "revision": "3c66ee127a7b0e0a746d4df1002858567135edc1",
+    "split": "train",
+    "config": "default",
+    "original_source": "https://openslr.org/104",
+    "original_license": "CC-BY-SA-4.0",
+    "mirror_license_note": "Mirror card says CC-BY-4.0; retain original corpus terms and attribution",
+    "group_fields": ["speaker_id", "segment_id_without_final_segment_number"],
+    "speaker_identity_status": "Source IDs are grouping surrogates, not independently verified human identities",
+    "metadata_offsets": {"start": 0, "stop": 52825, "step": 1000, "length": 100},
+    "min_seconds": 2,
+    "max_seconds": 20,
+    "train_max_hours": 4,
+    "train_max_clips": 3000,
+    "dev_max_clips": 96,
+    "test_max_clips": 192,
+    "fresh_human_product_validation": false
+  },
+  "models": {
+    "hindi-small": {"repo": "collabora/whisper-small-hindi", "revision": "c7b7d2c9af0aadeddd655e0bc75652abe3d86822", "license": "CC-BY-4.0"},
+    "turbo": {"repo": "openai/whisper-large-v3-turbo", "revision": "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"}
+  },
+  "training": {
+    "base": "hindi-small",
+    "gpus": 4,
+    "pilot_updates": 100,
+    "maximum_updates_per_attempt": 600,
+    "dev_only_learning_rates": [0.0001, 0.00003],
+    "batch_per_rank": 1,
+    "gradient_accumulation": 4,
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "target_modules": ["q_proj", "v_proj"],
+    "evaluate_every_updates": 100,
+    "checkpoint_every_updates": 100,
+    "save_pruning": false,
+    "test_used_for_selection": false
+  },
+  "inference": {"language": "hi", "task": "transcribe", "num_beams": 5, "max_new_tokens": 160, "initial_prompt": null},
+  "limits": {"cpu_stage_wall_hours": 2, "gpu_wall_hours": 4, "maximum_gpu_attempts": 2},
+  "claims": {"public_pretraining_exposure_unknown": true, "phone_performance_unmeasured": true, "no_automatic_app_promotion": true}
+}
