@@ -1,0 +1,14 @@
+{
+  "name": "apni-kalam",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Hindi voice-led homework and exact teacher handoff",
+  "scripts": {
+    "test:audio": "node tests/audio-boundary.mjs && node tests/review-audio.mjs",
+    "format:check": "prettier --check web"
+  },
+  "devDependencies": {
+    "prettier": "3.8.1"
+  },
+  "type": "module"
+}

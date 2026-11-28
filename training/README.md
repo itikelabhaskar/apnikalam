@@ -2,8 +2,8 @@
 
 These tools are separate from the keyless application. Docker startup never
 installs PyTorch, downloads the training corpus or requires a training GPU.
-Use a separate Python environment. The recorded CUDA run used PyTorch2.7.1 with
-CUDA12.6 plus the versions in requirements.txt. Install a compatible PyTorch build
+Use a separate Python environment. The recorded CUDA run used PyTorch 2.7.1 with
+CUDA 12.6 plus the versions in requirements.txt. Install a compatible PyTorch build
 for your own machine separately; no cluster account or credential is included.
 
 The protocol in run-config.json was frozen before training, so its initial phone

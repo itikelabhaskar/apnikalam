@@ -15,24 +15,24 @@ clips selected update 200. The separate 189-recording evaluation then measured:
 | Stock Turbo               |     50.94% |          42.24% |
 | Adapted Small             |     39.98% |          30.92% |
 
-The same four-thread runtime, beam5/Hindi/no hint settings and frozen audio were
+The same four-thread runtime, beam 5/Hindi/no hint settings and frozen audio were
 used. A separate warm 24-dev-clip latency check measured medians of 4.64 seconds
 and 2.27 seconds respectively. These are host measurements, not phone latency.
 Artifact size comparisons also include different published/export storage precision.
 
 On 32 previously used FLEURS Hindi recordings, adapted Small had 12.93% WER and
 8.00% CER. The published Hindi Small control had 5.90% CER: lower word error must
-not hide spelling regressions. The native 175.2 MB Q5 artifact ran on a Pixel7Pro
-but took about20.8seconds median per prerecorded clip. It fits; that speed is not
+not hide spelling regressions. The native 175.2 MB Q5 artifact ran on a Pixel 7 Pro
+but took about 20.8 seconds median per prerecorded clip. It fits; that speed is not
 comfortable evidence for an interactive phone product.
 
 ## Compact follow-up
 
-A 55M-class native student supplied a29.5MB deployment file. Four independent
-one-GPU adaptation trials each completed600updates with checkpoints100/300/600.
+A 55M-class native student supplied a 29.5 MB deployment file. Four independent
+one-GPU adaptation trials each completed 600 updates with checkpoints at 100/300/600.
 No checkpoint met the predeclared combination of strictly improved code-mixed WER
 and non-worsening general-Hindi WER/CER against both native controls. No compact
-adaptation was selected; the newly frozen64Hindi test clips remained undecoded.
+adaptation was selected; the newly frozen 64 Hindi test clips remained undecoded.
 
 The native student's publisher lists the MUCS source train release in pretraining,
 so its MUCS development score may have direct exposure. FLEURS lacks speaker IDs.
@@ -52,7 +52,7 @@ result, critical-term accuracy or real classroom usefulness.
 
 WER/CER retain Hindi marks and scripts, apply NFC and Latin case folding, replace
 punctuation/symbols with spaces and collapse whitespace. Exact case-sensitive
-critical text needs separate checks. The original189 examples are now examined
+critical text needs separate checks. The original 189 examples are now examined
 regression data; repeated analysis is not a fresh blind evaluation. Source grouping
 IDs are not independently verified human identities, and public pretraining exposure
 cannot be proved absent. No target-pupil or physical TalkBack trial is claimed.
