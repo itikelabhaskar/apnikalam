@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 
@@ -36,11 +37,26 @@ def export(root):
     model.config._name_or_path = source["repo"]
     model.config.use_cache = True
     model.generation_config.forced_decoder_ids = None
-    merged = root / "results/merged"
+    # Keep any earlier failed export intact; never prune an old artifact on Ada.
+    merged = root / "results/merged-release01"
     model.save_pretrained(merged, safe_serialization=True)
     WhisperProcessor.from_pretrained(original, language="hi", task="transcribe").save_pretrained(merged)
-    target = root / "results/ct2-int8"
-    converter = ctranslate2.converters.TransformersConverter(
+    # The pinned processor saves a slow tokenizer (vocab/merges), while CT2 needs its JSON form.
+    # LoRA never changes the vocabulary: retain the original exact fast-tokenizer asset.
+    for filename in ("vocab.json", "added_tokens.json"):
+        if (merged / filename).exists():
+            assert json.loads((merged / filename).read_text()) == json.loads((original / filename).read_text())
+    shutil.copyfile(original / "tokenizer.json", merged / "tokenizer.json")
+    target = root / "results/ct2-int8-release01"
+
+    class CompatibleConverter(ctranslate2.converters.TransformersConverter):
+        def load_model(self, model_class, model_name_or_path, **kwargs):
+            # CT2 4.9 renamed this keyword for Transformers5; training is pinned to4.46.
+            if "dtype" in kwargs:
+                kwargs["torch_dtype"] = kwargs.pop("dtype")
+            return model_class.from_pretrained(model_name_or_path, **kwargs)
+
+    converter = CompatibleConverter(
         str(merged), copy_files=["tokenizer.json", "preprocessor_config.json"])
     converter.convert(str(target), quantization="int8")
     hashes = {}
@@ -52,6 +68,7 @@ def export(root):
                     digest.update(chunk)
             hashes[str(path.relative_to(target))] = {"bytes": path.stat().st_size, "sha256": digest.hexdigest()}
     selection = {"selected": chosen, "attempts": values, "selection_split": "dev", "test_consulted": False,
+                 "merged_directory": merged.name, "deployment_directory": target.name,
                  "improved_dev": chosen["best_dev_wer"] < chosen["baseline_dev_wer"], "artifact": hashes,
                  "base": source, "auto_app_promotion": False, "phone_verified": False}
     (root / "results/selection.json").write_text(json.dumps(selection, indent=2))

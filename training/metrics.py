@@ -5,7 +5,7 @@ import unicodedata
 
 def normalise(text):
     text = unicodedata.normalize("NFC", text)
-    text = re.sub(r"[A-Z]", lambda match: match[0].lower(), text)
+    text = "".join(char.casefold() if "LATIN" in unicodedata.name(char, "") else char for char in text)
     text = "".join(" " if unicodedata.category(char)[0] in "PS" else char for char in text)
     return " ".join(text.split())
 
