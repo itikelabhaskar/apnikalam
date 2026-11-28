@@ -1,4 +1,4 @@
-name: apni-kalam-megalodon
+name: apni-kalam
 services:
   web:
     build: { context: ., target: runtime }

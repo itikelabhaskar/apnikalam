@@ -457,7 +457,7 @@ def create_app(path=None):
             .strftime("%d %b %Y, %I:%M %p IST")
         )
         return (
-            '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Submitted answer - Apni Kalam</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/print.css"><script type="module" src="/preferences.js"></script><script src="/print.js" defer></script><main class="paper"><nav><a href="/teacher">Inbox</a> <button id="print">Print / PDF</button></nav><h1 lang="hi">'
+            '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Submitted answer - Apni Kalam</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/print.css"><script type="module" src="/display-settings.js"></script><script src="/print.js" defer></script><main class="paper"><nav><a href="/teacher">Inbox</a> <button id="print">Print / PDF</button></nav><h1 lang="hi">'
             + esc(snap["assignment"]["title"])
             + "</h1><p>"
             + esc(snap["pupil"]["name"])
@@ -475,7 +475,7 @@ def create_app(path=None):
             + "".join(sections)
             + '<section id="teacher-feedback" class="feedback-panel" data-receipt="'
             + esc(s["id"])
-            + '"><h2 lang="en">Teacher notes</h2><p lang="en">Separate feedback. These notes never change the frozen answer or its hash.</p><div id="teacher-note-list"></div><p id="teacher-note-status" role="status" lang="en"></p><form id="teacher-note-form"><label for="teacher-note-text" lang="en">Add a written note (up to 500 characters)</label><textarea id="teacher-note-text" maxlength="500" required></textarea><button id="teacher-note-save" disabled lang="en">Save separate note</button></form></section><script type="module" src="/feedback.js"></script>'
+            + '"><h2 lang="en">Teacher notes</h2><p lang="en">Separate feedback. These notes never change the frozen answer or its hash.</p><div id="teacher-note-list"></div><p id="teacher-note-status" role="status" lang="en"></p><form id="teacher-note-form"><label for="teacher-note-text" lang="en">Add a written note (up to 500 characters)</label><textarea id="teacher-note-text" maxlength="500" required></textarea><button id="teacher-note-save" disabled lang="en">Save separate note</button></form></section><script type="module" src="/teacher-feedback.js"></script>'
             + "<footer>Student-approved answer · Snapshot SHA-256: <small>"
             + esc(s["sha256"])
             + "</small></footer></main></html>"

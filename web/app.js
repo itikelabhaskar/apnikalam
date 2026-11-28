@@ -1,7 +1,7 @@
 import { AudioEngine, permissionMessage } from "./audio.js";
 import * as disk from "./storage.js";
 import { newId } from "./ids.js";
-import { actionLabels, modeLabels, contextView } from "./interface.js";
+import { actionLabels, modeLabels, contextView } from "./workspace-view.js";
 import { wireStudentFeedback } from "./student-feedback.js";
 const $ = (id) => document.getElementById(id);
 let classroom,
