@@ -1,0 +1,72 @@
+{
+  "date": "2026-11-28",
+  "scope": "Public technical Hindi-English component experiment; pretrained exposure unknown; now examined regression data",
+  "training": {
+    "updates": 274,
+    "best_checkpoint": "attempt1/update-00200",
+    "training_clips": 2192,
+    "dev_clips": 94,
+    "world_size": 4,
+    "global_batch": 16,
+    "trainable_parameters": 1769472
+  },
+  "cpu_contract": {
+    "engine": "faster-whisper1.2.1/CTranslate2 4.9.1",
+    "precision": "int8",
+    "threads": 4,
+    "beam": 5,
+    "language": "hi"
+  },
+  "public_189_recordings": {
+    "stock_turbo": {
+      "clips": 189,
+      "word_edits": 1251,
+      "reference_words": 2456,
+      "wer": 0.5093648208469055,
+      "char_edits": 5225,
+      "reference_chars_including_spaces": 12370,
+      "cer": 0.4223928860145513,
+      "model_binary_sha256": "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da",
+      "model_directory_bytes": 1621665983
+    },
+    "adapted_small": {
+      "clips": 189,
+      "word_edits": 982,
+      "reference_words": 2456,
+      "wer": 0.3998371335504886,
+      "char_edits": 3825,
+      "reference_chars_including_spaces": 12370,
+      "cer": 0.309215844785772,
+      "model_binary_sha256": "4585bba5d596bbbbd1aa4b19ec56771d6dbbd3a26363d5ca0aa99617b46a8e42",
+      "model_directory_bytes": 251754217
+    }
+  },
+  "native_phone_observation": {
+    "model": "Google Pixel 7 Pro",
+    "public_prerecorded_clips": 32,
+    "quantization": "GGML Q5_0",
+    "model_bytes": 175209680,
+    "median_process_seconds": 20.8,
+    "peak_process_rss_mib": 452.74,
+    "fresh_microphone": false,
+    "whole_android_app": false
+  },
+  "compact_followup": {
+    "gpus": 4,
+    "mode": "four independent one-GPU trials",
+    "updates_each": 600,
+    "native_bytes": 29546527,
+    "checkpoints": 12,
+    "qualified": 0,
+    "selected": null,
+    "new_hindi_test_clips": 64,
+    "new_hindi_test_decoded": false
+  },
+  "limits": [
+    "No fresh classroom/microphone/command/target-pupil outcome evidence",
+    "Public pretraining exposure cannot be ruled out",
+    "Source grouping IDs are not verified human identities",
+    "CPU runtime/precision and native phone runtimes differ; no universal size or speed claim",
+    "Experimental weights are not the application default and are not bundled"
+  ]
+}
