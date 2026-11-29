@@ -1,6 +1,5 @@
 """Real recorder/controller; controlled WS messages are not ASR evidence."""
 
-import io
 import math
 import struct
 import wave
