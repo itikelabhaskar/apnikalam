@@ -1,3 +1,4 @@
+import { ui, localize } from "./language.js";
 // Display preferences only; never read or rewrite classroom content.
 const key = "apni-display-v1";
 const sizes = ["standard", "large", "extra-large"];
@@ -26,6 +27,8 @@ function apply() {
     ];
   contrast.textContent = "High contrast: " + (settings.contrast ? "On" : "Off");
   contrast.setAttribute("aria-pressed", String(settings.contrast));
+  size.textContent = ui(size.textContent);
+  contrast.textContent = ui(contrast.textContent);
   try {
     localStorage.setItem(key, JSON.stringify(settings));
   } catch {}
@@ -39,7 +42,10 @@ contrast.onclick = () => {
   apply();
 };
 bar.append(size, contrast);
-(document.querySelector(".top") || document.querySelector(".paper nav")).after(
-  bar,
-);
+const host = document.getElementById("display-settings-host");
+if (host) host.append(bar);
+else
+  (
+    document.querySelector(".top") || document.querySelector(".paper nav")
+  ).after(bar);
 apply();

@@ -126,6 +126,23 @@ async function load() {
           " questions",
       ),
     );
+    for (const pupilId of a.pupils) {
+      const pupil = classroom.pupils.find((p) => p.id === pupilId);
+      const link = el(
+        "a",
+        "Open writing link · " + (pupil?.name || "Assigned learner"),
+      );
+      link.href =
+        "/?assignment=" +
+        encodeURIComponent(a.id) +
+        "&pupil=" +
+        encodeURIComponent(pupilId);
+      link.target = "_blank";
+      link.rel = "noopener";
+      const line = el("p");
+      line.append(link);
+      $("assignments").append(line);
+    }
     const option = el("option", a.title + " · Version " + a.version);
     option.value = a.id;
     $("family").append(option);

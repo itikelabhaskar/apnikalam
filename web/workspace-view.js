@@ -1,4 +1,5 @@
 // Presentation only. Server proposals, exact text and audio binding stay authoritative.
+import { ui, interfaceLanguage } from "./language.js";
 export const actionLabels = {
   choose_words: "Repair words",
   choose_sentence: "Choose a saved sentence",
@@ -39,7 +40,7 @@ export function contextView(draft, makeButton) {
       "question",
       { number: index + 1 },
     );
-    control.lang = "hi";
+    control.lang = draft.language || "hi";
     control.dataset.focusKey = "question:" + index;
     if (index === draft.question) control.setAttribute("aria-current", "step");
     control.dataset.requiresSettled = "true";
@@ -66,8 +67,16 @@ export function contextView(draft, makeButton) {
       delete: "Confirm deletion",
       undo: "Confirm undo",
     }[proposal?.kind] || "Approve sentence";
+  document.getElementById("yes").textContent = ui(
+    document.getElementById("yes").textContent,
+  );
   document.getElementById("no").textContent =
     proposal?.kind === "submit" ? "Return to my answer" : "Change it";
+  document.getElementById("no").textContent = ui(
+    document.getElementById("no").textContent,
+  );
+  for (const id of ["yes", "no"])
+    document.getElementById(id).lang = interfaceLanguage();
   const repairing = ["replacement", "spelling"].includes(draft.mode);
   const typed = document.getElementById("typed");
   document.getElementById("typed-label").textContent = repairing

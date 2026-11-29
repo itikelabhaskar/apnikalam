@@ -13,12 +13,21 @@ export class AudioEngine {
     return this.ctx;
   }
   async permission() {
+    if (this.permissionPromise) return this.permissionPromise;
+    this.permissionPromise = this.openInput();
+    try {
+      return await this.permissionPromise;
+    } finally {
+      this.permissionPromise = null;
+    }
+  }
+  async openInput() {
     this.unlock();
     if (!window.isSecureContext)
-      throw new Error("माइक के लिए localhost या HTTPS खोलें।");
+      throw new Error("The microphone needs localhost or HTTPS.");
     if (!navigator.mediaDevices?.getUserMedia)
       throw new Error(
-        "इस ब्राउज़र में माइक उपलब्ध नहीं है। Chrome में localhost खोलें।",
+        "This browser cannot access the microphone. Open localhost in Chrome, or type your answer.",
       );
     if (this.stream?.getAudioTracks()[0]?.readyState === "live" && this.node)
       return;
@@ -44,7 +53,9 @@ export class AudioEngine {
     this.node.port.onmessage = (e) => this.frame(e.data.frame, e.data.time);
     this.stream.getAudioTracks()[0].onended = () => {
       this.cancelCapture();
-      this.status("माइक कट गया। अनुमति फिर माँगें।");
+      this.status(
+        "Microphone disconnected. Check it and retry microphone permission.",
+      );
     };
   }
   cue(kind) {
@@ -77,26 +88,21 @@ export class AudioEngine {
     this.frames = [];
   }
   async preloadOffline() {
-    const response = await fetch("/audio/offline-hi.wav");
-    if (response.ok)
-      this.offlineBuffer = await this.ctx.decodeAudioData(
-        await response.arrayBuffer(),
-      );
+    // No prerecorded or synthetic voice fallback. Cached neural speech is served
+    // normally when the local speech process is reachable.
   }
   playOffline() {
     this.stop();
-    if (!this.offlineBuffer) return;
-    this.source = this.ctx.createBufferSource();
-    this.source.buffer = this.offlineBuffer;
-    this.source.connect(this.ctx.destination);
-    this.source.start();
+    this.cue("error");
   }
   async play(url) {
     const token = ++this.playToken;
     this.gate = false;
     const r = await fetch(url);
     if (!r.ok)
-      throw new Error("आवाज़ नहीं चली। फिर सुनें या स्क्रीन रीडर मोड चुनें।");
+      throw new Error(
+        "Audio could not play. Try Listen again, or use your screen reader.",
+      );
     const b = await r.arrayBuffer();
     const audio = await this.ctx.decodeAudioData(b);
     if (token !== this.playToken)
@@ -148,7 +154,7 @@ export class AudioEngine {
     this.purpose = purpose;
     this.gateFrom = this.ctx.currentTime;
     this.gate = true;
-    this.status("माइक खुला है। अब बोलिए।");
+    this.status("Microphone on. Speak now.");
     return await new Promise((resolve, reject) => {
       this.capturePromise = { resolve, reject };
       this.timer = setInterval(() => {
@@ -156,7 +162,7 @@ export class AudioEngine {
         if (!this.heard && elapsed > 8000 && !this.reminded) {
           this.reminded = true;
           this.cue("open");
-          this.status("माइक खुला है। बोलिए या बोलना पूरा चुनें।");
+          this.status("Microphone on. Speak, or choose Finish recording.");
         }
         if (!this.heard && elapsed > 16000) this.end();
         if (elapsed >= 25000) this.end();
@@ -194,14 +200,14 @@ export class AudioEngine {
     clearInterval(this.timer);
     const p = this.capturePromise;
     this.capturePromise = null;
-    this.status("माइक बंद है।");
+    this.status("Microphone off.");
     if (!this.heard) {
       this.cue("closed");
       p.resolve(null);
       return;
     }
     this.cue("processing");
-    this.status("रिकॉर्डिंग ली गई। शब्द पहचाने जा रहे हैं…");
+    this.status("Recording captured. Recognising your words…");
     p.resolve(this.wav());
   }
   cancelCapture() {
@@ -212,7 +218,7 @@ export class AudioEngine {
     const p = this.capturePromise;
     this.capturePromise = null;
     this.frames = [];
-    this.status("माइक बंद है।");
+    this.status("Microphone off.");
     p.reject(new DOMException("Cancelled", "AbortError"));
   }
   wav() {
@@ -251,10 +257,11 @@ export function permissionMessage(e) {
   return (
     {
       NotAllowedError:
-        "माइक की अनुमति नहीं मिली। पता-पट्टी में साइट अनुमतियाँ खोलें, माइक Allow करें, फिर अनुमति फिर माँगें चुनें।",
-      NotFoundError: "माइक नहीं मिला। हेडसेट जोड़ें और फिर अनुमति माँगें।",
+        "Microphone permission was denied. Open site permissions in the address bar, allow the microphone, then choose Retry microphone permission.",
+      NotFoundError:
+        "No microphone found. Connect a headset and retry microphone permission.",
       NotReadableError:
-        "माइक दूसरी ऐप में व्यस्त है। उसे बंद करके फिर अनुमति माँगें।",
+        "Another app is using the microphone. Close its recording and retry microphone permission.",
     }[e.name] || e.message
   );
 }

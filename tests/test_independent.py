@@ -65,7 +65,7 @@ def test_late_text_turn_reconciles_without_audio_after_stop(review_page):
     payload = held[0].request.post_data_json
     assert payload["action"] == "text"
     page.locator("#stop").click()
-    expect(page.locator("#audio-status")).to_contain_text("रोक दिया")
+    expect(page.locator("#audio-status")).to_contain_text("Stopped")
     assert seen_reads == []
     held[0].continue_()
     page.wait_for_function("() => !document.querySelector('#proposal').hidden")
@@ -101,29 +101,15 @@ def test_processing_cue_stops_synchronously(review_page):
 
 
 @pytest.mark.browser
-def test_late_picker_failure_cannot_interrupt_new_editor(review_page):
-    page, _, store, _, _ = review_page
-    enter_pupil = page.get_by_role("button", name="1. आशा", exact=True)
-    page.locator("#begin").click()
-    enter_pupil.click()
-    choices = page.locator("#choices button")
-    expect(choices.nth(1)).to_be_visible()
-    assert choices.count() >= 2
-    held = hold(page, "**/api/drafts", "POST")
-    choices.nth(0).click()
-    choices.nth(1).click()
+def test_removed_picker_has_no_requests_or_late_callbacks(review_page):
+    page, _, _, _, _ = review_page
+    requests = []
+    page.on(
+        "request", lambda r: requests.append(r.url) if "/api/picker" in r.url else None
+    )
+    page.reload()
     expect(page.locator("#editor")).to_be_visible()
-    page.wait_for_function(
-        "async()=>!(await (await import('/storage.js')).read()).event"
-    )
-    d = draft_from_disk(page, store)
-    assert d["assignment"]["id"] != held[0].request.post_data_json["assignmentId"]
-    held[0].fulfill(status=503, json={"detail": "Superseded first assignment failed"})
-    page.wait_for_timeout(200)
-    expect(page.locator("#notice")).not_to_contain_text(
-        "Superseded first assignment failed"
-    )
-    assert d["assignment"]["title"] == page.locator("#assignment-title").text_content()
+    assert not requests and page.locator("#picker").count() == 0
 
 
 @pytest.mark.browser
@@ -239,63 +225,53 @@ def test_keyless_entry_does_not_request_unused_microphone_permission(review_page
         ),
     )
     page.reload()
-    expect(page.locator("#speech-health")).to_contain_text("उपलब्ध नहीं")
-    assert page.locator("#sr-mode").is_checked()
+    expect(page.locator("#speech-health")).to_contain_text("Recognition: error")
+    expect(page.locator("#editor")).to_be_visible()
     page.evaluate(
         "() => {window.micRequests=0;navigator.mediaDevices.getUserMedia = () => {window.micRequests++;return new Promise(()=>{});};}"
     )
-    page.locator("#begin").click()
-    expect(page.locator("#picker")).to_be_visible()
-    assert page.evaluate("window.micRequests") == 0
-    expect(page.locator("#picker-listen")).to_be_disabled()
-    page.get_by_role("button", name="1. आशा", exact=True).click()
-    page.locator("#choices button").first.click()
-    expect(page.locator("#editor")).to_be_visible()
+    expect(page.locator("#mic")).to_be_disabled()
     typed(page, "कीबोर्ड काम करता है।")
     page.locator("#read-done").click()
     page.locator("#yes").click()
     expect(page.locator("#answers")).to_contain_text("कीबोर्ड काम करता है।")
+    assert page.evaluate("window.micRequests") == 0
 
 
 @pytest.mark.browser
-def test_stale_picker_disconnect_cannot_block_valid_editor(review_page):
-    page, _, store, _, _ = review_page
+def test_transient_initial_classroom_failure_has_a_working_retry(review_page):
+    page, _, _, _, _ = review_page
+    calls = []
+
+    def first_failure(route):
+        calls.append(True)
+        if len(calls) == 1:
+            route.fulfill(status=503, json={"detail": "Temporarily unavailable"})
+        else:
+            route.continue_()
+
+    page.route("**/api/classroom", first_failure)
+    page.reload()
+    expect(page.locator("#begin")).to_be_visible()
     page.locator("#begin").click()
-    page.get_by_role("button", name="1. आशा", exact=True).click()
-    choices = page.locator("#choices button")
-    expect(choices.nth(1)).to_be_visible()
-    assert choices.count() >= 2
-    held = hold(page, "**/api/drafts", "POST")
-    choices.nth(0).click()
-    choices.nth(1).click()
     expect(page.locator("#editor")).to_be_visible()
-    page.wait_for_function(
-        "async()=>!(await (await import('/storage.js')).read()).event"
+    typed(page, "Recovered from startup failure.")
+    expect(page.locator("#proposal-text")).to_have_text(
+        "Recovered from startup failure."
     )
-    held[0].abort("failed")
-    page.wait_for_timeout(200)
-    expect(page.locator("#reconnect")).to_be_hidden()
-    typed(page, "नई क्रिया")
-    expect(page.locator("#proposal-text")).to_contain_text("नई क्रिया")
 
 
 @pytest.mark.browser
-def test_voice_start_keeps_choices_usable_while_permission_waits(review_page):
+def test_stop_allows_typing_after_permission_is_left_unanswered(review_page):
     page, _, _, _, _ = review_page
     narration(page)
-    page.evaluate("""() => {
-      window.micRequests=0;
-      navigator.mediaDevices.getUserMedia=()=>{
-        window.micRequests++;return new Promise(()=>{});
-      };
-    }""")
-    page.locator("#begin").click()
-    expect(page.locator("#picker")).to_be_visible()
-    page.wait_for_function("window.micRequests===1")
-    page.get_by_label("Use screen reader").check()
-    page.get_by_role("button", name="1. आशा", exact=True).click()
-    page.locator("#choices button").first.click()
-    expect(page.locator("#editor")).to_be_visible()
+    page.evaluate(
+        "() => {window.micRequests=0;navigator.mediaDevices.getUserMedia=()=>{window.micRequests++;return new Promise(()=>{});};}"
+    )
+    page.locator("#mic").click()
+    page.wait_for_function("() => window.micRequests===1")
+    page.locator("#stop").click()
+    page.locator("#sr-mode").check()
     typed(page, "बिना माइक अनुमति के अपना उत्तर।")
     page.locator("#read-done").click()
     page.locator("#yes").click()
@@ -351,9 +327,8 @@ def test_previous_owner_cannot_restore_its_pointer_after_takeover(review_page):
     expect(b.locator("#reconnect")).to_be_hidden()
     b.get_by_role("button", name="Cancel change", exact=True).click()
     expect(b.locator("#proposal")).to_be_hidden()
-    b.locator("[data-action=switch]").click()
-    b.get_by_role("button", name="1. आशा", exact=True).click()
-    b.locator("#choices button").nth(1).click()
+    b.goto(url + "/?assignment=a2-v1&pupil=p1")
+    b.locator("#restore").click()
     expect(b.locator("#editor")).to_be_visible()
     b.wait_for_function("async()=>!(await (await import('/storage.js')).read()).event")
     second = draft_from_disk(b, store)
@@ -365,5 +340,4 @@ def test_previous_owner_cannot_restore_its_pointer_after_takeover(review_page):
         b.locator("#assignment-title").text_content() == second["assignment"]["title"]
     )
     b.reload()
-    b.locator("#restore").click()
     expect(b.locator("#assignment-title")).to_have_text(second["assignment"]["title"])

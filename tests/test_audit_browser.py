@@ -133,23 +133,19 @@ def test_stop_while_wav_persistence_is_pending_cannot_start_upload(review_page):
     assert seen == [] and not store.draft("p1", "a1-v1")["proposal"]
 
 
-def test_voice_switch_opens_picker_without_sticky_action(review_page):
+def test_legacy_switch_command_never_reopens_removed_roster(review_page):
     page, _, store, queue, _ = review_page
     enter(page)
     queue.append("कलम, विद्यार्थी बदलो")
     capture(page)
-    expect(page.locator("#picker-title")).to_have_text("Choose your name")
-    expect(page.locator("#editor")).to_be_hidden()
+    expect(page.locator("#editor")).to_be_visible()
+    assert page.locator("#picker").count() == 0
     assert not store.draft("p1", "a1-v1").get("switch")
 
 
 def test_focus_follows_pickers_and_disappearing_approval_controls(review_page):
     page, _, _, _, _ = review_page
-    page.locator("#begin").click()
-    expect(page.locator("#picker-title")).to_be_focused()
-    page.locator("#choices button").first.click()
-    expect(page.locator("#picker-title")).to_be_focused()
-    page.locator("#choices button").first.click()
+    enter(page)
     expect(page.locator("#assignment-title")).to_be_focused()
     page.locator("#typed summary").click()
     page.locator("#typed-text").fill("मेरे अपने शब्द")
@@ -202,8 +198,11 @@ def test_readiness_recovers_after_initial_service_error(review_page):
 
     page.route("**/api/health", first_error)
     page.reload()
+    page.locator(".system-strip").evaluate("el=>el.open=true")
     expect(page.locator("#speech-retry")).to_be_visible()
-    expect(page.locator("#speech-health")).to_contain_text("पहचान: तैयार", timeout=12000)
+    expect(page.locator("#speech-health")).to_contain_text(
+        "Recognition: ready", timeout=12000
+    )
     expect(page.locator("#speech-retry")).to_be_hidden()
 
 
@@ -277,11 +276,9 @@ def test_keyboard_remains_usable_when_web_audio_is_unavailable(review_page):
         "Object.defineProperty(window, 'AudioContext', {value: undefined}); localStorage.removeItem('apni-narration');"
     )
     page.reload()
-    page.locator("#begin").click()
-    expect(page.locator("#picker")).to_be_visible()
-    page.locator("#choices button").first.click()
-    page.locator("#choices button").first.click()
-    expect(page.locator("#sr-mode")).to_be_checked()
+    expect(page.locator("#editor")).to_be_visible()
+    page.locator("#writing-settings").evaluate("el=>el.open=true")
+    page.locator("#sr-mode").check()
     page.locator("#typed summary").click()
     page.locator("#typed-text").fill("अपनी लिखावट")
     page.locator("#text-form button").click()
@@ -290,29 +287,11 @@ def test_keyboard_remains_usable_when_web_audio_is_unavailable(review_page):
     expect(page.locator("#answers")).to_contain_text("अपनी लिखावट")
 
 
-def test_late_picker_selection_cannot_replace_the_newer_choice(review_page):
+def test_language_change_is_refused_while_capturing(review_page):
     page, _, _, _, _ = review_page
-    page.locator("#begin").click()
-    page.locator("#choices button").first.click()
-    expect(page.locator("#picker-title")).to_have_text("Choose an assignment")
-    held = []
-
-    def pause_first(route):
-        if not held:
-            held.append(route)
-        else:
-            route.continue_()
-
-    page.route("**/api/drafts", pause_first)
-    page.locator("#choices button").first.click()
-    for _ in range(50):
-        if held:
-            break
-        page.wait_for_timeout(20)
-    assert held
-    page.locator("#choices button").nth(1).click()
-    expect(page.locator("#assignment-title")).to_have_text("मेरे गाँव की बात")
-    with page.expect_response("**/api/drafts"):
-        held[0].continue_()
-    page.wait_for_timeout(300)
-    expect(page.locator("#assignment-title")).to_have_text("मेरे गाँव की बात")
+    page.locator("#sr-mode").uncheck()
+    page.locator("#mic").click()
+    expect(page.locator("#mic")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#language")).to_be_disabled()
+    page.locator("#stop").click()
+    expect(page.locator("#language")).to_be_enabled()

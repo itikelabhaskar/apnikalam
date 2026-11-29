@@ -64,6 +64,7 @@ services:
       }
     command: ["pytest", "-q"]
     shm_size: 1gb
+    volumes: ["./node_modules:/app/node_modules:ro"]
 volumes:
   classroom:
   models:

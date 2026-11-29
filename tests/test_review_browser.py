@@ -1,4 +1,4 @@
-"""Real controller/AudioWorklet/SQLite, scripted ASR, real accelerated eSpeak.
+"""Real controller/AudioWorklet/SQLite, scripted ASR and explicit carrier audio.
 
 This verifies routing and recovery, not recognition, acoustics or human usability.
 """
@@ -13,12 +13,13 @@ import struct
 import threading
 import time
 import wave
+import io
 import pytest
 import uvicorn
 from fastapi import FastAPI, Request, HTTPException
 from playwright.sync_api import sync_playwright, expect
 import server.main as main
-from server.speech import synthesize
+from fastapi import Response
 
 pytestmark = pytest.mark.browser
 
@@ -64,7 +65,15 @@ def review_page(tmp_path, monkeypatch):
             raise text
         return {"text": text, "raw": text}
 
-    speech.post("/synthesize")(synthesize)
+    @speech.post("/synthesize")
+    def synthesize(body: dict):
+        # Controller tests deliberately do not assess the production neural voice.
+        audio = io.BytesIO()
+        with wave.open(audio, "wb") as output:
+            output.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            output.writeframes(b"\0\0" * 6400)
+        return Response(audio.getvalue(), media_type="audio/wav")
+
     path = tmp_path / "carrier.wav"
     with wave.open(str(path), "wb") as output:
         output.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
@@ -104,6 +113,8 @@ def review_page(tmp_path, monkeypatch):
               AudioBufferSourceNode.prototype.start=function(...args){this.playbackRate.value=8;return start.apply(this,args);};
             }""")
             page.goto(url)
+            expect(page.locator("#editor")).to_be_visible()
+            page.locator("#writing-settings").evaluate("el => el.open = true")
             page.get_by_label("Use screen reader").check()
             page.wait_for_function(
                 "()=>!document.querySelector('#speech-health').textContent.includes('जाँची')"
@@ -113,10 +124,24 @@ def review_page(tmp_path, monkeypatch):
 
 
 def enter(page):
-    page.get_by_role("button", name="Open my classroom", exact=True).click()
-    page.get_by_role("button", name="1. आशा", exact=True).click()
-    page.locator("#choices button").first.click()
+    # Retained Hindi contracts run on the old fixture assignment, without a picker.
+    response = page.request.post(
+        page.url.rstrip("/") + "/api/drafts",
+        data={"pupilId": "p1", "assignmentId": "a1-v1"},
+    )
+    assert response.ok
+    d = response.json()
+    page.evaluate(
+        "async d=>{const disk=await import('/storage.js');await disk.acquire({draftId:d.id,state:d})}",
+        d,
+    )
+    page.reload()
     expect(page.locator("#editor")).to_be_visible()
+    if page.locator("#restore").is_visible():
+        page.locator("#restore").click()
+    expect(page.locator("#mic")).to_be_enabled()
+    page.locator("#writing-settings").evaluate("el => el.open = true")
+    page.locator("#assignment-title").focus()
 
 
 def narration(page):
@@ -127,13 +152,19 @@ def narration(page):
 
 
 def capture(page):
-    if page.locator("#mic").get_attribute("aria-pressed") != "true":
-        page.locator("#mic").click()
+    # Atomically choose start versus finish; automatic reply opening may race a
+    # Playwright click that was queued while the same button was disabled.
+    page.wait_for_function("() => !document.querySelector('#mic').disabled")
+    page.locator("#mic").evaluate(
+        "el=>{if(el.getAttribute('aria-pressed')!=='true')el.click()}"
+    )
     page.wait_for_function(
         "()=>document.querySelector('#mic').getAttribute('aria-pressed')==='true'"
     )
     page.wait_for_timeout(1700)
-    page.locator("#finish").click()
+    page.locator("#mic").evaluate(
+        "el=>{if(el.getAttribute('aria-pressed')==='true')el.click()}"
+    )
 
 
 def outbox_clear(page):
@@ -162,7 +193,7 @@ def test_failed_recognition_clears_recording_and_reopens_current_turn(
         )
     capture(page)
     page.wait_for_function(
-        "()=>document.querySelector('#audio-status').textContent.includes('माइक खुला')",
+        "()=>document.querySelector('#mic').getAttribute('aria-pressed')==='true'",
         timeout=15000,
     )
     outbox_clear(page)
@@ -234,34 +265,28 @@ def test_start_cannot_discard_a_retained_recording(review_page):
         d,
     )
     page.reload()
-    page.get_by_role("button", name="Open my classroom", exact=True).click()
-    expect(page.locator("#notice")).to_contain_text("पहले पिछला काम खोलें")
-    expect(page.locator("#picker")).to_be_hidden()
+    expect(page.locator("#notice")).to_contain_text("recording or change is waiting")
+    assert page.locator("#picker").count() == 0
     assert page.evaluate(
         "async()=>Boolean((await (await import('/storage.js')).read()).audio)"
     )
     expect(page.locator("#restore")).to_be_visible()
 
 
-def test_picker_refetches_and_labels_the_current_assignment_version(review_page):
-    page, url, store, queue, seen = review_page
-    newer = store.assignment(
+def test_direct_entry_is_not_changed_by_unrelated_assignment_versions(review_page):
+    page, _, store, _, _ = review_page
+    store.assignment(
         {
             "family": "a1",
-            "title": "हमारे आसपास का विज्ञान",
-            "subject": "विज्ञान",
-            "questions": [{"text": "नया प्रश्न"}],
+            "title": "New classroom version",
+            "subject": "Science",
+            "questions": [{"text": "New question"}],
             "pupils": ["p1"],
         }
     )
-    page.get_by_role("button", name="Open my classroom", exact=True).click()
-    page.get_by_role("button", name="1. आशा", exact=True).click()
-    expect(page.locator("#choices button").first).to_contain_text("संस्करण 2")
-    assert "संस्करण 1" not in page.locator("#choices button").first.inner_text()
-    expect(page.locator("#announcement")).to_contain_text("संस्करण 2")
-    page.locator("#choices button").first.click()
-    expect(page.locator("#question-text")).to_contain_text("नया प्रश्न")
-    assert store.draft("p1", newer["id"])["assignment"]["version"] == 2
+    page.reload()
+    expect(page.locator("#question-text")).to_contain_text("green plants")
+    assert page.locator("#choices,#picker").count() == 0
 
 
 def test_an_offline_browser_signal_does_not_block_a_reachable_local_server(review_page):
@@ -345,6 +370,7 @@ def test_wait_notice_does_not_abandon_a_running_recognition(review_page):
             break
         page.wait_for_timeout(20)
     assert held
+    page.locator("#advanced-tools").evaluate("el=>el.open=true")
     page.get_by_role("button", name="Hear command help", exact=True).click()
     held[0].continue_()
     expect(page.locator("#proposal-text")).to_contain_text("मेरे अपने शब्द")

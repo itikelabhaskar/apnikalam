@@ -1,6 +1,5 @@
 """Independent-review reproductions; actual controller and isolated storage."""
 
-import re
 import pytest
 from playwright.sync_api import expect
 from test_review_browser import enter, narration, review_page as ui_fixture
@@ -84,7 +83,7 @@ def test_note_playback_cannot_cancel_pending_microphone_permission(review_page):
 
 def test_extra_large_long_context_fits_320_css_pixels(review_page):
     page, _, store, _, _ = review_page
-    store.assignment(
+    long_assignment = store.assignment(
         {
             "title": "W" * 112,
             "subject": "Science",
@@ -96,9 +95,10 @@ def test_extra_large_long_context_fits_320_css_pixels(review_page):
     page.get_by_role("button", name="Text size: Standard", exact=True).click()
     page.get_by_role("button", name="Text size: Large", exact=True).click()
     page.get_by_role("button", name="High contrast: Off", exact=True).click()
-    page.locator("#begin").click()
-    page.locator("#choices button").first.click()
-    page.get_by_role("button", name=re.compile("W{20}")).click()
+    draft = store.draft("p1", long_assignment["id"])
+    page.route("**/api/workspace", lambda route: route.fulfill(json=draft))
+    page.reload()
+    page.locator("#writing-settings").evaluate("el=>el.open=true")
     expect(page.locator("#editor")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert (

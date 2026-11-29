@@ -34,114 +34,98 @@
               approve. Review the whole assignment before sending it.
             </p>
             <p>
-              Say commands in Hindi after the wake word
-              <span lang="hi">कलम</span>. Questions, voice instructions and your
-              answer keep their original language.
+              Say “Kalam, repair words” to correct a word, or “Kalam, review
+              assignment” when ready. In Hindi, say
+              <span lang="hi">“कलम, शब्द चुनो”</span> or
+              <span lang="hi">“कलम, जमा करो”</span>.
             </p>
             <p>
               <kbd>Tab</kbd> move between controls. <kbd>Enter</kbd> choose.
-              <kbd>Esc</kbd> stop audio and recording. Nothing is approved by
-              Stop.
+              <kbd>Alt + M</kbd> microphone. <kbd>Esc</kbd> stop audio and
+              recording. Nothing is approved by Stop.
             </p>
           </div>
         </details>
       </div>
     </header>
-    <div class="context-strip">
-      Your own answer, in your own words.
-      <span
-        >Hindi voice &middot; local processing &middot; English interface</span
-      >
-    </div>
-    <main id="workspace">
-      <section id="start" class="welcome">
-        <div class="card start-card">
-          <p class="eyebrow">Your classroom</p>
-          <h1 class="classroom-heading">What will you write today?</h1>
-          <p>
-            Choose your name and an assignment. A headset helps keep read-back
-            out of the microphone.
-          </p>
-          <div id="start-settings">
-            <label id="narration-control" class="check"
-              ><input
-                id="sr-mode"
-                type="checkbox"
-                aria-label="Use screen reader"
-              /><span
-                >Use screen reader<small
-                  >Mute app narration. Read the text, then deliberately choose
-                  when to reply.</small
-                ></span
-              ></label
-            >
-          </div>
-          <button id="begin" class="primary" disabled>Open my classroom</button
-          ><button id="restore" hidden>Resume previous work</button>
-          <p class="fine">
-            This classroom uses fictional students and assignments. You supply
-            every answer.
-          </p>
-          <div class="privacy-note">
-            Your answer is never generated or rewritten. You approve every
-            change.
-          </div>
-        </div>
-        <div class="welcome-copy">
-          <p class="eyebrow">
-            A little more independence, one sentence at a time
-          </p>
-          <h2 class="hero-title">Your voice.<br /><em>Your words.</em></h2>
-          <p class="lead">
-            Speak your homework. Hear exactly what was written. Fix a word,
-            check its spelling, and choose the copy your teacher receives.
-          </p>
-          <ol class="steps">
-            <li><span>01</span> Speak or type your answer</li>
-            <li><span>02</span> Listen, inspect and repair</li>
-            <li><span>03</span> Approve your own words</li>
-          </ol>
-          <button id="english" class="text-button">
-            How voice commands work
-          </button>
-          <p id="intro-en" hidden>
-            Choose a student and an assignment. Hindi voice commands start with
-            <span lang="hi">कलम</span>. Use the matching on-screen buttons at
-            any time. The app never writes an answer for you.
-          </p>
-        </div>
+    <main id="workspace" tabindex="-1">
+      <section id="start" class="loading-card" role="status">
+        <h1>Getting your writing ready…</h1>
+        <p>Your work opens here. No name or sign-up needed.</p>
+        <button id="begin" hidden>Try opening my work again</button>
       </section>
-      <section id="picker" class="card picker-card" hidden>
-        <p class="eyebrow">Your classroom</p>
-        <h1 id="picker-title" tabindex="-1">Choose a student</h1>
-        <div id="choices" class="choice-list"></div>
-        <p id="picker-empty" hidden></p>
-        <div class="row">
-          <button id="picker-listen">Speak a number</button
-          ><button id="picker-repeat">Listen to list</button
-          ><button id="picker-stop">Stop</button
-          ><button id="picker-back">Back to start</button>
-        </div>
-        <p id="picker-audio-status" class="fine">
-          Microphone off. Choose an option or speak its number.
+      <section class="workspace-settings" aria-label="Writing preferences">
+        <details id="writing-settings">
+          <summary>
+            Language &amp; accessibility
+            <span id="language-summary">English</span>
+          </summary>
+          <div class="settings-grid">
+            <div>
+              <label for="language">Language and writing</label>
+              <select id="language" aria-describedby="language-help">
+                <option value="en" lang="en">English</option>
+                <option value="hi" lang="hi">हिन्दी · देवनागरी</option>
+                <option value="hi-Latn" lang="hi-Latn">
+                  Hindi · Roman letters
+                </option>
+              </select>
+              <p id="language-help" class="fine">
+                Applies to new speech and guidance. Saved answers keep their
+                exact words. Finish a pending change before switching.
+              </p>
+            </div>
+            <div>
+              <label id="narration-control" class="check"
+                ><input
+                  id="sr-mode"
+                  type="checkbox"
+                  aria-label="Use screen reader"
+                /><span
+                  >Use screen reader<small
+                    >Mute the app voice. Read the proposal with your screen
+                    reader, then enable your reply.</small
+                  ></span
+                ></label
+              >
+              <div id="display-settings-host"></div>
+              <button id="voice-preview" type="button">Listen to voice</button>
+              <button id="download-recovery" type="button" hidden>
+                Download previous local copy
+              </button>
+              <button id="download-recording" type="button" hidden>
+                Download retained recording
+              </button>
+            </div>
+          </div>
+          <p class="fine">
+            A headset reduces microphone echo. Audio starts only when you ask.
+            Escape stops speech and recording.
+          </p>
+        </details>
+      </section>
+      <section
+        id="recovery-bar"
+        class="recovery-bar"
+        hidden
+        aria-label="Continue saved work"
+      >
+        <p>
+          Your saved work is open. Continue here only when you want this tab to
+          take over.
         </p>
+        <button id="restore" hidden>Continue writing here</button>
       </section>
       <section id="editor" hidden>
         <div class="editor-heading">
           <p id="identity" class="eyebrow"></p>
           <span id="revision" class="pill"></span>
         </div>
-        <section class="transport" aria-label="Voice and recording">
-          <div class="row">
-            <button id="mic" class="primary">Start dictation</button
-            ><button id="finish" hidden>Done speaking</button
-            ><button id="stop">Stop (Esc)</button
-            ><button id="resume-audio" hidden>Resume audio</button>
-          </div>
-          <p id="audio-status">
-            Microphone off. A sentence is saved only after your approval.
-          </p>
-        </section>
+        <ol id="journey" class="journey" aria-label="Writing steps">
+          <li data-step="speak" aria-current="step"><span>1</span> Speak</li>
+          <li data-step="review"><span>2</span> Check &amp; approve</li>
+          <li data-step="send"><span>3</span> Send your copy</li>
+        </ol>
         <div class="workspace-grid">
           <section
             id="question-context"
@@ -152,7 +136,7 @@
             <h1 id="assignment-title" tabindex="-1"></h1>
             <div class="question-body">
               <p class="eyebrow" id="question-number"></p>
-              <h2 id="question-text" lang="hi"></h2>
+              <h2 id="question-text" lang="en"></h2>
               <button data-action="read_question">Listen to question</button>
             </div>
           </section>
@@ -167,11 +151,27 @@
                 <span class="dot-label" id="mode-label">Ready</span>
               </div>
               <p class="fine answer-intro">
-                One sentence at a time. Read-back always comes before approval.
+                Speak a sentence. Check what was written. You decide what stays.
               </p>
-              <div id="answers" class="answers" lang="hi"></div>
+              <section class="transport" aria-label="Voice and recording">
+                <div class="row">
+                  <button
+                    id="mic"
+                    class="primary"
+                    aria-describedby="audio-status"
+                  >
+                    Start dictation</button
+                  ><button id="finish" hidden>Done speaking</button
+                  ><button id="stop">Stop (Esc)</button
+                  ><button id="resume-audio" hidden>Resume audio</button>
+                </div>
+                <p id="audio-status">
+                  Microphone off. A sentence is saved only after your approval.
+                </p>
+              </section>
+              <div id="answers" class="answers" lang="en"></div>
               <p id="empty" class="empty-answer">
-                Your sentence will appear here.
+                Your words belong here. Start with one sentence.
               </p>
               <div id="proposal" class="proposal" hidden>
                 <p class="eyebrow" id="proposal-title" tabindex="-1">
@@ -179,10 +179,10 @@
                 </p>
                 <div id="proposal-before" hidden>
                   <p class="eyebrow">Before</p>
-                  <div id="before-text" class="literal" lang="hi"></div>
+                  <div id="before-text" class="literal" lang="en"></div>
                   <p class="eyebrow">Proposed answer</p>
                 </div>
-                <div id="proposal-text" class="literal" lang="hi"></div>
+                <div id="proposal-text" class="literal" lang="en"></div>
                 <div id="review-questions"></div>
                 <div class="row approval-actions">
                   <button id="read-done" hidden>
@@ -195,6 +195,9 @@
                   Wait for the full read-back, or read the text in screen-reader
                   mode. No change is saved yet.
                 </p>
+                <button id="use-reader" hidden>
+                  Read with my screen reader
+                </button>
               </div>
               <div
                 id="selected-span"
@@ -204,7 +207,7 @@
               >
                 <p class="eyebrow">Exact selection</p>
                 <h3>Words to repair</h3>
-                <div id="selected-text" class="literal" lang="hi"></div>
+                <div id="selected-text" class="literal" lang="en"></div>
                 <p class="fine">
                   Choose the teacher's spelling, spell by letter, or type a
                   literal replacement below.
@@ -213,7 +216,7 @@
               </div>
               <div id="menu" class="menu" hidden>
                 <h3 id="menu-title" tabindex="-1"></h3>
-                <div id="menu-options" class="choice-list" lang="hi"></div>
+                <div id="menu-options" class="choice-list" lang="en"></div>
                 <div class="row">
                   <button data-action="page_previous">Previous page</button
                   ><button data-action="page_next">Next page</button>
@@ -245,7 +248,7 @@
                   </button>
                 </form>
                 <div id="spelling-controls" hidden>
-                  <p id="spelling-buffer" class="literal" lang="hi"></p>
+                  <p id="spelling-buffer" class="literal" lang="en"></p>
                   <div class="row">
                     <button data-action="spell_letters">Hindi letters</button
                     ><button data-action="spell_marks">Vowel marks</button
@@ -308,7 +311,7 @@
                 Exact spellings for this question. Select words in your answer
                 before applying a replacement.
               </p>
-              <ul id="question-glossary" lang="hi"></ul>
+              <ul id="question-glossary" lang="en"></ul>
             </details>
             <details id="question-list-details">
               <summary>All questions</summary>
@@ -323,20 +326,30 @@
               </div>
             </details>
             <details id="commands-details">
-              <summary>Hindi voice commands</summary>
+              <summary>Voice commands</summary>
               <p class="fine">
-                Start a command with <span lang="hi">कलम</span>. Your own answer
-                needs no wake word.
+                Start a command with <span>Kalam</span>. Your own answer needs
+                no wake word.
               </p>
-              <div id="help" lang="hi"></div>
+              <div id="help" lang="en"></div>
             </details>
-            <button data-action="switch" class="text-button">
-              Switch student or assignment
-            </button>
           </aside>
         </div>
       </section>
-      <section class="system-strip" aria-label="Speech and connection status">
+      <p id="roman-hint" class="fine" hidden>
+        Roman Hindi is a phonetic proposal. Check the letters with Inspect
+        spelling and repair any spelling before approving.
+      </p>
+      <p id="notice" lang="en" role="status"></p>
+      <div
+        id="announcement"
+        class="sr-only"
+        aria-live="off"
+        aria-atomic="true"
+        lang="en"
+      ></div>
+      <details class="system-strip">
+        <summary id="health-label">Voice &amp; connection status</summary>
         <p id="speech-health" role="status">Checking local speech...</p>
         <div class="row">
           <button id="speech-retry" hidden>Retry speech setup</button
@@ -344,19 +357,11 @@
             Retry microphone permission</button
           ><button id="reconnect" hidden>Reconnect</button>
         </div>
-        <p id="notice" lang="hi"></p>
-        <div id="live-settings"></div>
-        <div
-          id="announcement"
-          aria-live="off"
-          aria-atomic="true"
-          lang="hi"
-        ></div>
-      </section>
+      </details>
       <footer>
         <span class="footer-brand">Apni <em>Kalam</em></span
         ><span>Your voice. Your words. Your decision.</span
-        ><small>Local classroom prototype &middot; Megalodon</small>
+        ><small>Fictional practice task · Your own answers</small>
       </footer>
     </main>
   </body>

@@ -3,21 +3,24 @@ import * as disk from "./storage.js";
 import { newId } from "./ids.js";
 import { actionLabels, modeLabels, contextView } from "./workspace-view.js";
 import { wireStudentFeedback } from "./student-feedback.js";
+import { ui, setLanguage, loadLanguages, localize } from "./language.js";
 const $ = (id) => document.getElementById(id);
 let classroom,
   draft,
   record = {},
   busy = false,
   offline = false,
-  pupil = null,
-  pickerMode = "pupil",
-  pickerOptions = [],
   activeJob = null,
   captureEpoch = 0,
   playEpoch = 0,
   segmentIndex = 0;
 let announcedTurn = null;
 let pausedPlayback = null;
+let ownershipBlocked = false;
+const ownershipChannel =
+  typeof BroadcastChannel === "function"
+    ? new BroadcastChannel("apni-workspace-owner")
+    : null;
 let reviewBlocked = false; // Local audio ownership after a conflict, not draft state.
 let recognitionReady = false;
 let healthTimer;
@@ -26,25 +29,66 @@ let stopping = false;
 let stopSerial = 0;
 let processingTimer = null;
 let captureRequests = 0;
+let setupDone = false;
+let missingWork = null;
+let linkedWork = null;
+const captureControllers = new Set();
 async function captureFromMicrophone(purpose) {
-  captureRequests++;
+  const controller = new AbortController();
+  captureControllers.add(controller);
+  captureRequests = captureControllers.size;
+  lockControls();
   try {
-    return await audio.capture(purpose);
+    return await Promise.race([
+      audio.capture(purpose),
+      new Promise((_, reject) =>
+        controller.signal.addEventListener(
+          "abort",
+          () => reject(new DOMException("Cancelled", "AbortError")),
+          { once: true },
+        ),
+      ),
+    ]);
   } finally {
-    captureRequests--;
+    captureControllers.delete(controller);
+    captureRequests = captureControllers.size;
+    lockControls();
   }
 }
 const audio = new AudioEngine((s) => {
-  $("audio-status").textContent = s;
-  $("picker-audio-status").textContent = s;
-  $("picker-listen").setAttribute("aria-pressed", String(audio.gate));
-  $("picker-listen").textContent = audio.gate
-    ? "Done speaking"
-    : "Speak a number";
+  $("audio-status").textContent = ui(s);
   $("mic").setAttribute("aria-pressed", String(audio.gate));
-  $("mic").textContent = audio.gate ? "Finish recording" : "Start dictation";
+  $("mic").textContent = ui(
+    audio.gate
+      ? "Finish recording"
+      : draft?.mode === "awaiting_reply"
+        ? "Speak your reply"
+        : ["words", "glossary", "spelling", "sentences"].includes(draft?.mode)
+          ? "Speak a choice"
+          : draft?.mode === "replacement"
+            ? "Speak replacement"
+            : "Start dictation",
+  );
   $("finish").hidden = !audio.gate;
   $("resume-audio").hidden = !pausedPlayback;
+  if ($("language"))
+    $("language").disabled = Boolean(
+      audio.gate ||
+      captureRequests ||
+      activeJob ||
+      record.audio ||
+      draft?.proposal ||
+      busy,
+    );
+  if ($("voice-preview"))
+    $("voice-preview").disabled = Boolean(
+      audio.gate || captureRequests || activeJob || record.audio || busy,
+    );
+  if ($("sr-mode"))
+    $("sr-mode").disabled = Boolean(
+      audio.gate || captureRequests || activeJob || record.audio,
+    );
+  lockControls();
 });
 const sr = () => $("sr-mode").checked;
 try {
@@ -54,10 +98,18 @@ try {
 function notice(text = "") {
   $("notice").setAttribute("role", "status");
   $("notice").setAttribute("aria-live", sr() ? "polite" : "off");
-  $("notice").textContent = text;
+  $("notice").textContent = ui(text);
   if (text) audio.cue("error");
+  if (
+    text &&
+    (!$("reconnect").hidden ||
+      !$("speech-retry").hidden ||
+      !$("permission-retry").hidden)
+  )
+    document.querySelector(".system-strip").open = true;
 }
 async function speakNotice(text) {
+  text = ui(text);
   notice(text);
   if (sr() || !audio.ctx || offline) return;
   if (!activeJob) captureEpoch++;
@@ -78,7 +130,7 @@ function node(tag, text, attrs = {}) {
   return n;
 }
 function button(text, fn) {
-  const b = node("button", text);
+  const b = node("button", ui(text));
   b.onclick = () => run(fn);
   return b;
 }
@@ -86,6 +138,10 @@ async function run(fn) {
   try {
     await fn();
   } catch (e) {
+    if (
+      ["NotAllowedError", "NotFoundError", "NotReadableError"].includes(e.name)
+    )
+      $("permission-retry").hidden = false;
     if (e.name !== "AbortError") await speakNotice(permissionMessage(e));
   }
 }
@@ -106,7 +162,7 @@ async function api(url, options = {}, isCurrent = () => true) {
     if (!sr()) audio.playOffline();
     $("reconnect").hidden = false;
     throw new Error(
-      "सर्वर से संपर्क नहीं है। सहेजा काम सुरक्षित है। नई रिकॉर्डिंग रोक दी गई है। फिर जोड़ें चुनें।",
+      "Connection lost. Your saved work is safe. New recording is paused. Choose Reconnect.",
     );
   }
   if (!isCurrent()) throw new DOMException("Superseded", "AbortError");
@@ -137,7 +193,7 @@ async function persist(acquire = false) {
     if (e.name === "OutboxBusy") throw e;
     offline = true;
     throw new Error(
-      "डिवाइस पर रिकॉर्डिंग सुरक्षित नहीं हो सकी। जगह खाली करें और फिर जोड़ें चुनें। सहेजा उत्तर सर्वर पर है।",
+      "The recording could not be stored on this device. Free some space and reconnect. Approved answers remain on the server.",
     );
   }
 }
@@ -145,22 +201,55 @@ function modeText(mode) {
   return modeLabels[mode] || mode;
 }
 function lockControls() {
+  $("sr-mode").disabled = Boolean(
+    captureRequests || activeJob || audio.capturePromise || record.audio,
+  );
+  $("language").disabled = Boolean(
+    ownershipBlocked ||
+    busy ||
+    offline ||
+    captureRequests ||
+    activeJob ||
+    audio.capturePromise ||
+    record.audio ||
+    draft?.proposal ||
+    (draft && !["idle", "sentences"].includes(draft.mode)),
+  );
+  $("voice-preview").disabled = Boolean(
+    ownershipBlocked ||
+    busy ||
+    captureRequests ||
+    activeJob ||
+    record.audio ||
+    audio.capturePromise,
+  );
   for (const b of document.querySelectorAll(
     "[data-action],#edit-controls button,#repair-controls button,#more-controls button,#menu-options button,#answers button,#question-list button,#text-form button,#range-form button,#feedback-list button",
   ))
-    b.disabled = busy || offline;
+    b.disabled =
+      ownershipBlocked ||
+      busy ||
+      offline ||
+      Boolean(captureRequests && !b.closest("#feedback-list"));
   $("yes").disabled = $("no").disabled =
-    busy || offline || reviewBlocked || draft?.mode !== "awaiting_reply";
-  $("read-done").disabled = busy || offline || reviewBlocked;
+    ownershipBlocked ||
+    busy ||
+    offline ||
+    reviewBlocked ||
+    draft?.mode !== "awaiting_reply";
+  $("read-done").disabled =
+    ownershipBlocked || busy || offline || reviewBlocked;
   $("mic").disabled =
+    ownershipBlocked ||
     busy ||
     offline ||
     reviewBlocked ||
     !recognitionReady ||
+    Boolean(captureRequests && !audio.gate) ||
     draft?.mode === "reading_back";
-  $("picker-listen").disabled = !recognitionReady || !pickerOptions.length;
   for (const control of document.querySelectorAll("[data-requires-settled]"))
-    control.disabled = busy || offline || Boolean(draft?.proposal);
+    control.disabled =
+      ownershipBlocked || busy || offline || Boolean(draft?.proposal);
   for (const control of document.querySelectorAll("[data-command]")) {
     const command = control.dataset.command;
     const needsText = ["choose_words", "inspect", "delete"].includes(command);
@@ -170,6 +259,11 @@ function lockControls() {
       (needsSaved && (!draft?.sentences.length || draft.proposal))
     )
       control.disabled = true;
+    control.hidden = Boolean(
+      (needsText && !draft?.target) ||
+      (needsSaved && (!draft?.sentences.length || draft.proposal)) ||
+      (command === "cancel" && !draft?.proposal && draft?.mode === "idle"),
+    );
   }
 }
 function canAutoListen() {
@@ -180,41 +274,81 @@ function canAutoListen() {
     !busy &&
     !activeJob &&
     !record.audio &&
+    !captureRequests &&
     !audio.capturePromise &&
-    !reviewBlocked
+    !reviewBlocked &&
+    !ownershipBlocked
   );
 }
 function literal(n, text) {
   n.replaceChildren();
   for (const part of text.split(/([A-Za-z]+)/)) {
-    if (/^[A-Za-z]+$/.test(part)) n.append(node("span", part, { lang: "en" }));
+    if (/^[A-Za-z]+$/.test(part))
+      n.append(
+        node("span", part, {
+          lang:
+            draft?.language === "hi-Latn" && !/^[A-Z]{2,}$/.test(part)
+              ? "hi-Latn"
+              : "en",
+        }),
+      );
     else n.append(document.createTextNode(part));
   }
 }
 function render() {
   if (!draft) return;
+  setLanguage(draft.language || "en");
+  $("language").value = draft.language || "hi";
+  $("language-summary").textContent = {
+    en: "English",
+    hi: "हिन्दी",
+    "hi-Latn": "Roman Hindi",
+  }[draft.language || "hi"];
+  $("language-summary").lang = draft.language || "hi";
+  $("roman-hint").hidden = draft.language !== "hi-Latn";
   $("start").hidden = true;
-  $("picker").hidden = true;
   $("editor").hidden = false;
   document.body.dataset.view = "editor";
-  if ($("narration-control").parentElement !== $("live-settings"))
-    $("live-settings").append($("narration-control"));
-  $("identity").textContent =
-    draft.pupil.name +
-    " · कक्षा " +
-    draft.pupil.class +
-    " · " +
-    draft.assignment.subject;
+  $("identity").textContent = draft.anonymous
+    ? ui("Your writing space")
+    : draft.assignment.subject;
   $("assignment-title").textContent = draft.assignment.title;
-  $("revision").textContent = "Saved revision " + draft.contentRevision;
+  $("revision").textContent =
+    ui("Saved revision") + " " + draft.contentRevision;
   $("question-number").textContent =
-    "Question " +
+    ui("Question") +
+    " " +
     (draft.question + 1) +
-    " of " +
+    " / " +
     draft.assignment.questions.length;
   $("question-text").textContent =
     draft.assignment.questions[draft.question].text;
-  $("mode-label").textContent = modeText(draft.mode);
+  $("question-text").lang = draft.anonymous
+    ? draft.language
+    : /[\u0900-\u097f]/.test($("question-text").textContent)
+      ? "hi"
+      : "en";
+  for (const id of [
+    "answers",
+    "proposal-text",
+    "before-text",
+    "selected-text",
+    "spelling-buffer",
+    "menu-options",
+    "announcement",
+  ])
+    $(id).lang = draft.language || "hi";
+  $("mode-label").textContent = ui(modeText(draft.mode));
+  const step =
+    draft.proposal?.kind === "submit" || draft.receipt
+      ? "send"
+      : draft.proposal
+        ? "review"
+        : "speak";
+  for (const item of document.querySelectorAll("#journey li")) {
+    if (item.dataset.step === step) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
+  }
   const focusKey = document.activeElement?.dataset.focusKey;
   contextView(draft, (text, action, extra) =>
     button(text, () => act(action, extra)),
@@ -227,9 +361,9 @@ function render() {
     const p = node("p");
     literal(p, s.text);
     article.append(
-      node("small", "वाक्य " + (i + 1)),
+      node("small", ui("Sentence") + " " + (i + 1)),
       p,
-      button("Edit sentence " + (i + 1), () =>
+      button(ui("Edit sentence") + " " + (i + 1), () =>
         act("select_sentence", { sentenceId: s.id }),
       ),
     );
@@ -247,6 +381,7 @@ function render() {
         delete: "Review this deletion before confirming",
         undo: "Review this undo before confirming",
       }[p.kind] || "Your sentence - listen before approving";
+    $("proposal-title").textContent = ui($("proposal-title").textContent);
     $("proposal-before").hidden = p.kind !== "replace";
     literal($("before-text"), p.before || "");
     literal($("proposal-text"), p.text || "");
@@ -277,7 +412,7 @@ function render() {
   $("spelling-controls").hidden = mode !== "spelling";
   if (menu) {
     $("menu-title").textContent =
-      modeText(mode) + " · Page " + (draft.page + 1);
+      ui(modeText(mode)) + " · " + ui("Page") + " " + (draft.page + 1);
     let options = [];
     if (mode === "words")
       options = draft.tokens.map((t) => ({
@@ -298,7 +433,13 @@ function render() {
       );
     if (mode === "spelling") {
       options = classroom.alphabets[draft.alphabet].map((g, i) => ({
-        text: i + 1 + ". " + g.label,
+        text:
+          i +
+          1 +
+          ". " +
+          (draft.language === "en" || draft.language === "hi-Latn"
+            ? g.englishLabel
+            : g.label),
         fn: () => act("spell_piece", { number: i + 1 }),
       }));
       literal($("spelling-buffer"), draft.pieces.join(""));
@@ -326,11 +467,34 @@ function render() {
   $("mic").disabled =
     busy || offline || reviewBlocked || draft.mode === "reading_back";
   $("announcement").setAttribute("aria-live", sr() ? "polite" : "off");
+  $("audio-status").setAttribute("aria-live", sr() ? "polite" : "off");
   if (sr() && announcedTurn !== draft.id + ":" + draft.turnSeq) {
     $("announcement").textContent = draft.speech.map((s) => s.text).join("\n");
     announcedTurn = draft.id + ":" + draft.turnSeq;
   }
   lockControls();
+  localize();
+  $("help").replaceChildren();
+  $("help").lang = draft.language || "hi";
+  for (const command of classroom.menus.commands) {
+    if (["switch"].includes(command.action)) continue;
+    const alias =
+      draft.language === "en"
+        ? classroom.menus.englishCommands[command.action]?.[0]
+        : draft.language === "hi-Latn"
+          ? classroom.menus.romanCommands[command.action]
+          : command.label;
+    const label = alias
+      ? (draft.language === "en" || draft.language === "hi-Latn"
+          ? "Kalam, "
+          : "कलम, ") + alias
+      : "";
+    for (const control of document.querySelectorAll(
+      `[data-command="${command.action}"],[data-action="${command.action}"]`,
+    ))
+      control.title = label;
+    if (label) $("help").append(node("p", label));
+  }
   if (focusKey && document.activeElement === document.body)
     document
       .querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`)
@@ -360,32 +524,23 @@ function focusAfterTurn(origin, action) {
     next = $("menu").hidden ? $("answer-title") : $("menu-title");
   (next || origin).focus();
 }
-async function openPickerAfterTurn() {
-  const previous = record;
-  record = {};
-  try {
-    await persist();
-  } catch (e) {
-    record = previous;
-    throw e;
-  }
-  draft = null;
-  await showPicker("pupil");
-}
 async function act(action, extra = {}, present = true) {
   const stoppedAtStart = stopSerial;
-  if (busy || offline)
-    throw new Error("पहले चलती क्रिया पूरी करें या कनेक्शन फिर जोड़ें।");
+  if (ownershipBlocked || busy || offline)
+    throw new Error("Wait for the current action, or reconnect.");
   if (!draft) return;
   if (
     (activeJob || record.audio) &&
     !["apply_audio", "resume"].includes(action)
   )
     throw new Error(
-      "रिकॉर्डिंग की पहचान बाकी है। प्रतीक्षा करें या रोकें चुनें।",
+      "Your recording is still being recognised. Wait, or choose Stop.",
     );
   if (record.event)
-    throw new Error("एक क्रिया की रसीद बाकी है। फिर जोड़ें चुनें।");
+    throw new Error(
+      "A change is waiting for its acknowledgement. Choose Reconnect.",
+    );
+  if (present && !sr()) audio.unlock();
   audio.stop();
   playEpoch++;
   pausedPlayback = null;
@@ -439,7 +594,7 @@ async function act(action, extra = {}, present = true) {
       draft = await api("/api/drafts/" + record.draftId);
       reviewBlocked = true;
       if (stoppedAtStart === stopSerial)
-        notice(e.message + " फिर सुनें चुनें।");
+        notice(e.message + " Choose Read again.");
     }
     if (!refusal) {
       if (record.event) $("reconnect").hidden = false;
@@ -457,14 +612,10 @@ async function act(action, extra = {}, present = true) {
     await act("reprompt", { reason: refusal }, present);
     return null;
   }
-  if (draft.navigation === "picker" && present) {
-    await openPickerAfterTurn();
-    return null;
-  }
-  if (present) await presentState();
+  if (present) await presentState(0, action !== "read_question");
   return draft;
 }
-async function presentState(fromSegment = 0) {
+async function presentState(fromSegment = 0, allowCapture = true) {
   if (!draft || sr()) return;
   const stoppedAtStart = stopSerial;
   const epoch = ++playEpoch;
@@ -473,7 +624,7 @@ async function presentState(fromSegment = 0) {
   try {
     for (; segmentIndex < draft.speech.length; segmentIndex++) {
       const segment = draft.speech[segmentIndex];
-      $("audio-status").textContent = "ऐप पढ़ रहा है। माइक बंद है।";
+      $("audio-status").textContent = ui("Reading aloud. Microphone off.");
       await audio.play("/api/read/" + draft.id + "/" + segment.id);
       if (epoch !== playEpoch) return;
     }
@@ -489,6 +640,7 @@ async function presentState(fromSegment = 0) {
     }
     if (stoppedAtStart !== stopSerial) return;
     if (
+      allowCapture &&
       draft.capturePurpose &&
       !draft.replyPaused &&
       !(draft.mode === "idle" && draft.receipt) &&
@@ -496,158 +648,105 @@ async function presentState(fromSegment = 0) {
     )
       run(listen);
     else
-      $("audio-status").textContent = "माइक बंद है। बोलने के लिए माइक खोलें।";
+      $("audio-status").textContent = ui(
+        "Microphone off. Choose the microphone when you are ready to speak.",
+      );
   } catch (e) {
-    if (e.name !== "AbortError") notice(e.message);
+    if (e.name !== "AbortError") {
+      notice(e.message);
+      $("use-reader").hidden = !draft?.proposal;
+    }
   }
 }
-async function choosePupil(p) {
-  pupil = p;
-  await showPicker("assignment");
-}
-async function chooseAssignment(a) {
-  if (record.audio || record.event || activeJob)
-    throw new Error("पहले पिछला काम खोलें। रिकॉर्डिंग या क्रिया अभी बाकी है।");
-  const epoch = ++captureEpoch;
-  audio.stop();
-  const chosen = await api(
-    "/api/drafts",
-    json("POST", { pupilId: pupil.id, assignmentId: a.id }),
-    () => epoch === captureEpoch,
-  );
-  if (epoch !== captureEpoch) return;
-  record = { draftId: chosen.id, state: chosen };
-  await persist(true);
-  if (epoch !== captureEpoch) return;
-  draft = chosen;
-  render();
-  $("assignment-title").focus();
-  await act("resume");
-}
-async function showPicker(mode, requestPermission = false) {
-  if (record.audio || record.event || activeJob)
-    throw new Error("पहले पिछला काम खोलें। रिकॉर्डिंग या क्रिया अभी बाकी है।");
-  const epoch = ++captureEpoch;
-  audio.stop();
-  // Permission may wait indefinitely. Render usable choices independently,
-  // then coordinate it with the completed narration before opening capture.
-  const microphone =
-    requestPermission && !sr() && recognitionReady
-      ? audio.permission().then(
-          () => null,
-          (error) => error,
-        )
-      : null;
-  // Retire the previous menu before awaiting the new one. Its first button
-  // must not remain actionable as if it belonged to the incoming menu.
-  $("choices").replaceChildren();
-  $("picker-empty").hidden = false;
-  $("picker-empty").textContent = "सूची तैयार हो रही है…";
-  const current = await api(
-    "/api/classroom" +
-      (mode === "assignment" ? "?pupil=" + encodeURIComponent(pupil.id) : ""),
-    {},
-    () => epoch === captureEpoch,
-  );
-  if (epoch !== captureEpoch) return;
-  classroom = current;
-  pickerMode = mode;
-  $("start").hidden = true;
-  $("editor").hidden = true;
-  $("picker").hidden = false;
-  document.body.dataset.view = "picker";
-  if ($("narration-control").parentElement !== $("live-settings"))
-    $("live-settings").append($("narration-control"));
-  $("picker-title").textContent =
-    mode === "pupil" ? "Choose your name" : "Choose an assignment";
-  $("choices").replaceChildren();
-  const options =
-    mode === "pupil"
-      ? classroom.pupils
-      : classroom.assignments.filter((a) => a.pupils.includes(pupil.id));
-  pickerOptions = options;
-  const empty =
-    mode === "pupil"
-      ? "अभी कोई विद्यार्थी नहीं है।"
-      : "अभी इस विद्यार्थी को कोई काम नहीं दिया गया है।";
-  $("picker-empty").hidden = Boolean(options.length);
-  $("picker-empty").textContent = empty;
-  lockControls();
-  $("picker-title").focus();
-  const label = (o) => o.name || o.title + " · संस्करण " + o.version;
-  options.forEach((o, i) =>
-    $("choices").append(
-      button(i + 1 + ". " + label(o), () =>
-        mode === "pupil" ? choosePupil(o) : chooseAssignment(o),
-      ),
-    ),
-  );
-  if (!sr()) {
-    audio.status("सूची पढ़ी जा रही है। माइक बंद है।");
-    await audio.play(
-      "/api/picker/read?ids=" +
-        encodeURIComponent(options.map((o) => o.id).join(",")) +
-        (mode === "assignment" ? "&pupil=" + encodeURIComponent(pupil.id) : ""),
+async function openWorkspace() {
+  const params = new URL(location.href).searchParams;
+  if (params.has("assignment") && params.has("pupil")) {
+    const selected = await api(
+      "/api/drafts",
+      json("POST", {
+        pupilId: params.get("pupil"),
+        assignmentId: params.get("assignment"),
+      }),
     );
-    await audio.guard();
-    const permissionError = microphone ? await microphone : null;
-    if (epoch !== captureEpoch || sr()) return;
-    if (permissionError) {
-      $("permission-retry").hidden = false;
-      await speakNotice(permissionMessage(permissionError));
+    if (selected.id !== record.draftId && !record.audio && !record.event) {
+      if (!record.draftId) {
+        record = { draftId: selected.id, state: selected };
+        await persist(true);
+      } else {
+        linkedWork = selected;
+        draft = selected;
+        ownershipBlocked = true;
+        render();
+        $("restore").textContent = "Open this assignment here";
+        $("restore").hidden = false;
+        $("recovery-bar").hidden = false;
+        return;
+      }
+    }
+  }
+  if (record.draftId) {
+    try {
+      draft = await api("/api/drafts/" + record.draftId);
+    } catch (e) {
+      if (e.status !== 409) throw e;
+      await disk.backUpMissingWork(record);
+      missingWork = record;
+      draft = record.state || null;
+      ownershipBlocked = true;
+      if (draft) render();
+      $("recovery-bar").hidden = false;
+      $("restore").textContent = "Start a new writing practice";
+      $("restore").hidden = false;
+      $("download-recovery").hidden = false;
+      $("download-recording").hidden = !record.audio?.blob;
+      $("writing-settings").open = true;
+      notice(
+        "This workspace is missing from the server. Its local text, pending change and recording are preserved for download. Starting a new practice never replays them into another answer.",
+      );
       return;
     }
-    if (
-      options.length &&
-      epoch === captureEpoch &&
-      !$("picker").hidden &&
-      canAutoListen()
-    )
-      run(listenPicker);
-  } else {
-    $("announcement").setAttribute("aria-live", "polite");
-    $("announcement").textContent =
-      $("picker-title").textContent +
-      " । " +
-      (options.length
-        ? options.map((o, i) => i + 1 + ". " + label(o)).join(" । ")
-        : empty);
-  }
-}
-async function listenPicker() {
-  if (audio.capturePromise) {
-    audio.end();
+    ownershipBlocked = !disk.owns(record);
+    reviewBlocked = Boolean(draft.proposal);
+    render();
+    $("restore").hidden = !ownershipBlocked && !record.audio && !record.event;
+    $("restore").textContent =
+      record.audio || record.event
+        ? "Resume previous work"
+        : "Continue writing here";
+    $("recovery-bar").hidden = $("restore").hidden;
+    if (record.audio || record.event)
+      notice(
+        "A recording or change is waiting on this device. Choose Resume previous work to recover it.",
+      );
+    else if (ownershipBlocked)
+      notice(
+        "Your saved work is open. Continue here to use this tab; this stops recording in other open tabs.",
+      );
+    else if (!record.audio && !record.event) await act("resume", {}, false);
     return;
   }
-  const epoch = ++captureEpoch,
-    mode = pickerMode;
-  const blob = await captureFromMicrophone("menu_reply");
-  if (!blob || epoch !== captureEpoch || $("picker").hidden) return;
-  const result = await api(
-    "/api/picker/audio",
-    { method: "POST", body: blob },
-    () => epoch === captureEpoch && mode === pickerMode && !$("picker").hidden,
-  );
-  if (epoch !== captureEpoch || mode !== pickerMode || $("picker").hidden)
+  if (record.audio || record.event) {
+    draft = record.state || (await api("/api/drafts/" + record.draftId));
+    render();
+    $("restore").hidden = false;
+    $("writing-settings").open = true;
+    notice(
+      "A recording or change is waiting on this device. Choose Resume previous work to recover it.",
+    );
     return;
-  const options = pickerOptions;
-  const choice = options[result.number - 1];
-  if (!choice)
-    throw new Error("नंबर समझ नहीं आया। सूची फिर सुनें या नंबर चुनें।");
-  if (mode === "pupil") await choosePupil(choice);
-  else await chooseAssignment(choice);
+  }
+  const chosen = await api("/api/workspace", json("POST", {}));
+  record = { draftId: chosen.id, state: chosen };
+  await persist(true);
+  draft = chosen;
+  ownershipBlocked = false;
+  reviewBlocked = Boolean(draft.proposal);
+  render();
+  // Resume refreshes confirmation binding, but page load must never start audio.
+  await act("resume", {}, false);
 }
 async function begin() {
-  if (record.audio || record.event || activeJob)
-    throw new Error("पहले पिछला काम खोलें। रिकॉर्डिंग या क्रिया अभी बाकी है।");
-  try {
-    audio.unlock();
-    audio.preloadOffline().catch(() => {});
-  } catch (e) {
-    if (!audio.ctx) $("sr-mode").checked = true;
-    notice(permissionMessage(e));
-  }
-  await showPicker("pupil", true);
+  await openWorkspace();
 }
 async function processAudio(item, recovering = false) {
   const epoch = captureEpoch;
@@ -696,20 +795,19 @@ async function processAudio(item, recovering = false) {
     if (epoch !== captureEpoch) return;
     if (job.status === "interrupted")
       throw new Error(
-        "पहचान सेवा से संपर्क नहीं हुआ। रिकॉर्डिंग सुरक्षित है। फिर जोड़ें चुनें।",
+        "Recognition was interrupted. Your recording is retained. Choose Reconnect.",
       );
     if (job.status !== "ready")
       throw Object.assign(
         new Error(
           job.status === "failed"
-            ? "आवाज़ समझ नहीं आई। फिर प्रयास करें।"
-            : "रिकॉर्डिंग अधूरी है। फिर जोड़ें या रोकें चुनें।",
+            ? "I could not recognise that recording. Please try again."
+            : "Recording is incomplete. Reconnect or choose Stop.",
         ),
         { terminal: ["failed", "cancelled"].includes(job.status) },
       );
-    let result;
     if (!job.applied)
-      result = await act(
+      await act(
         "apply_audio",
         { jobId: item.jobId, recovered: recovering },
         false,
@@ -720,9 +818,7 @@ async function processAudio(item, recovering = false) {
     if (epoch !== captureEpoch) return;
     activeJob = null;
     clearInterval(timer);
-    if (!recovering && result?.navigation === "picker")
-      await openPickerAfterTurn();
-    else if (!recovering) await presentState();
+    if (!recovering) await presentState();
   } catch (e) {
     if (epoch !== captureEpoch) return;
     if (!offline && (e.terminal || [409, 413, 422].includes(e.status))) {
@@ -738,11 +834,14 @@ async function processAudio(item, recovering = false) {
       clearInterval(timer);
       await persist();
       if (epoch !== captureEpoch) return;
-      audio.status("रिकॉर्डिंग पूरी नहीं हुई। फिर प्रयास करें।");
+      audio.status("The recording did not finish. Please try again.");
       await act(
         e.status === 409 ? "reprompt" : "input_failed",
         e.status === 409
-          ? { reason: "रिकॉर्डिंग का संदर्भ बदल गया। नया पाठ फिर सुनें।" }
+          ? {
+              reason:
+                "The recording's context changed. Read or listen to the current text again.",
+            }
           : {},
         !recovering,
       );
@@ -760,27 +859,30 @@ async function listen() {
   const stoppedAtStart = stopSerial;
   if (reviewBlocked)
     throw new Error(
-      "दूसरे पन्ने का बदलाव है। दोबारा पढ़ो या फिर जोड़ें चुनें।",
+      "Another tab changed this work. Read again or reconnect before continuing.",
     );
   if (audio.capturePromise) {
     audio.end();
     return;
   }
   if (offline || busy || activeJob)
-    throw new Error("पहले चलती रिकॉर्डिंग पूरी करें।");
+    throw new Error("Finish the current recording first.");
   if (record.audio) {
     $("reconnect").hidden = false;
-    throw new Error("रिकॉर्डिंग की पहचान बाकी है। फिर जोड़ें या रोकें चुनें।");
+    throw new Error(
+      "A recording is waiting for recognition. Reconnect or choose Stop.",
+    );
   }
   if (!draft) return;
   if (draft.mode === "reading_back")
     throw new Error(
-      "पहले पूरी आवाज़ सुनें। स्क्रीन रीडर मोड में पढ़ लिया चुनें।",
+      "Listen to the full read-back first. In screen-reader mode, read the text and then enable your reply.",
     );
   const epoch = ++captureEpoch;
   const purpose = draft.capturePurpose;
-  if (!purpose) throw new Error("पहले प्रस्ताव का पूरा पाठ सुनें।");
+  if (!purpose) throw new Error("Review the complete proposal first.");
   const binding = { purpose, nonce: draft.nonce, baseTurnSeq: draft.turnSeq };
+  audio.unlock();
   const blob = await captureFromMicrophone(purpose);
   if (epoch !== captureEpoch) return;
   if (!blob) {
@@ -797,9 +899,9 @@ async function listen() {
       }
     }
     $("audio-status").textContent =
-      "आवाज़ नहीं मिली। माइक बंद है। फिर बोलने के लिए माइक खोलें।";
+      "No speech detected. Microphone off. Open the microphone to try again.";
     await speakNotice(
-      "आवाज़ नहीं मिली। माइक बंद है। फिर बोलने के लिए माइक खोलें।",
+      "No speech detected. Microphone off. Open the microphone to try again.",
     );
     return;
   }
@@ -813,7 +915,7 @@ async function listen() {
   }
   if (epoch !== captureEpoch) return;
   $("audio-status").textContent =
-    "रिकॉर्डिंग डिवाइस पर सुरक्षित है। पहचान चल रही है…";
+    "Recording retained on this device. Recognising your words…";
   await processAudio(item);
 }
 async function stop() {
@@ -826,8 +928,9 @@ async function stop() {
       : null;
   captureEpoch++;
   playEpoch++;
+  for (const controller of captureControllers) controller.abort();
   audio.stop();
-  audio.status("रोक दिया। माइक बंद है।");
+  audio.status("Stopped. Microphone off. Nothing was approved.");
   const jobId = activeJob || record.audio?.jobId;
   activeJob = null;
   if (jobId && draft && !stopping) {
@@ -851,7 +954,8 @@ async function stop() {
   notice();
 }
 async function reply(yes) {
-  if (reviewBlocked) throw new Error("पहले नया प्रस्ताव फिर सुनें।");
+  if (reviewBlocked)
+    throw new Error("Read or listen to the latest proposal first.");
   if (draft.mode !== "awaiting_reply") return;
   const p = draft.proposal;
   await act("confirm", { proposalId: p.id, replyNonce: p.replyNonce, yes });
@@ -869,9 +973,36 @@ async function recover() {
       $("sr-mode").checked = true;
     }
     offline = false;
+    if (missingWork || linkedWork) {
+      const previousId = record.draftId;
+      const chosen =
+        linkedWork || (await api("/api/workspace", json("POST", {})));
+      const next = { draftId: chosen.id, state: chosen };
+      if (missingWork) await disk.startAfterMissingWork(record, next);
+      else await disk.acquire(next);
+      record = next;
+      ownershipChannel?.postMessage({
+        type: "claim",
+        draftId: chosen.id,
+        previousDraftId: previousId,
+      });
+      draft = chosen;
+      ownershipBlocked = false;
+      reviewBlocked = Boolean(draft.proposal);
+      missingWork = linkedWork = null;
+      $("recovery-bar").hidden = true;
+      history.replaceState({}, "", location.pathname);
+      render();
+      await act("resume");
+      return;
+    }
     const saved = await disk.claim();
     if (stoppedAtStart !== stopSerial) return;
     record = saved;
+    ownershipBlocked = false;
+    ownershipChannel?.postMessage({ type: "claim", draftId: record.draftId });
+    $("restore").hidden = true;
+    $("recovery-bar").hidden = true;
     if (!record.draftId) {
       $("reconnect").hidden = true;
       await begin();
@@ -898,7 +1029,7 @@ async function recover() {
       } catch (e) {
         if (stoppedAtStart !== stopSerial) return;
         if (![409, 422].includes(e.status)) throw e;
-        if (!isAudio) notice(e.message + " नया पाठ फिर सुनें।");
+        if (!isAudio) notice(e.message + " Read the current text again.");
       }
       if (stoppedAtStart !== stopSerial) return;
       const latest = await api("/api/drafts/" + draft.id);
@@ -943,28 +1074,46 @@ async function health() {
     const response = await fetch("/api/health", {
       signal: AbortSignal.timeout(5000),
     });
-    if (!response.ok) throw new Error("स्वास्थ्य की स्थिति नहीं मिली");
+    if (!response.ok) throw new Error("Could not check speech readiness.");
     const h = await response.json();
     const s = h.recognition.state;
+    const wasReady = recognitionReady;
     recognitionReady = s === "ready";
+    if (!audio.gate && !activeJob && !audio.source) {
+      if (!recognitionReady)
+        $("audio-status").textContent = ui(
+          s === "preparing"
+            ? "Speech recognition is preparing. Choose Type instead below while it loads."
+            : "Speech recognition is unavailable. Choose Type instead below, or retry speech setup.",
+        );
+      else if (!wasReady)
+        $("audio-status").textContent = ui(
+          "Microphone ready. Choose Start dictation when you are ready to speak.",
+        );
+    }
     lockControls();
+    const voice =
+      h.synthesis.languages?.[
+        (draft?.language || "en") === "en" ? "en" : "hi"
+      ] || h.synthesis;
     $("speech-health").textContent =
-      "स्थानीय पहचान: " +
-      {
-        ready: "तैयार",
-        preparing: "मॉडल तैयार हो रहा है",
-        error: "उपलब्ध नहीं",
-      }[s] +
-      " · पढ़ने की आवाज़: " +
-      (h.synthesis.state === "ready" ? "तैयार" : "उपलब्ध नहीं") +
+      "Recognition: " +
+      s +
+      " · Voice: " +
+      voice.state +
       (h.recognition.model ? " · " + h.recognition.model : "") +
       (h.recognition.detail ? " · " + h.recognition.detail : "");
-    $("speech-retry").hidden = s !== "error" && h.synthesis.state !== "error";
-    if (s === "ready" && h.synthesis.state === "ready") next = 15000;
+    $("health-label").textContent =
+      voice.state === "ready"
+        ? "Voice & connection status"
+        : "Voice preparing or unavailable — see status";
+    $("speech-retry").hidden = s !== "error" && voice.state !== "error";
+    if (s === "ready" && voice.state === "ready") next = 15000;
   } catch {
     recognitionReady = false;
     lockControls();
-    $("speech-health").textContent = "आवाज़ की स्थिति उपलब्ध नहीं है।";
+    $("speech-health").textContent =
+      "Speech status is unavailable. You can still type and use your screen reader.";
     $("speech-retry").hidden = false;
   } finally {
     clearTimeout(healthTimer);
@@ -972,6 +1121,32 @@ async function health() {
   }
 }
 function setup() {
+  if (ownershipChannel)
+    ownershipChannel.onmessage = ({ data }) => {
+      if (
+        data?.type !== "claim" ||
+        !draft ||
+        (data.draftId !== draft.id && data.previousDraftId !== draft.id)
+      )
+        return;
+      ownershipBlocked = true;
+      stopSerial++;
+      captureEpoch++;
+      playEpoch++;
+      for (const controller of captureControllers) controller.abort();
+      clearInterval(processingTimer);
+      processingTimer = null;
+      activeJob = null;
+      audio.stop();
+      pausedPlayback = null;
+      $("restore").hidden = false;
+      $("restore").textContent = "Continue writing here";
+      $("recovery-bar").hidden = false;
+      render();
+      notice(
+        "Writing continued in another tab. Use that tab, or deliberately continue here.",
+      );
+    };
   const controls = [
     "choose_words",
     "choose_sentence",
@@ -994,7 +1169,7 @@ function setup() {
       control.title = "Hindi command: कलम, " + c.label;
       const container = ["glossary", "spell"].includes(c.action)
         ? "repair-controls"
-        : ["choose_sentence", "delete", "undo"].includes(c.action)
+        : ["choose_sentence", "delete", "undo", "help"].includes(c.action)
           ? "more-controls"
           : "edit-controls";
       $(container).append(control);
@@ -1011,20 +1186,60 @@ function setup() {
     }
     b.onclick = () => run(() => act(b.dataset.action));
   }
-  $("begin").onclick = () => run(begin);
+  $("begin").onclick = () => run(bootstrap);
   $("restore").onclick = () => run(recover);
-  $("reconnect").onclick = () => run(recover);
-  $("english").onclick = () => {
-    $("intro-en").hidden = !$("intro-en").hidden;
-    $("english").textContent = $("intro-en").hidden
-      ? "How voice commands work"
-      : "Hide instructions";
-    if (!$("intro-en").hidden)
-      notice(
-        "Use Start, choose your pupil and task. Open the microphone to speak. Hear the exact read-back, then approve or correct it. All command buttons have keyboard equivalents.",
+  $("download-recovery").onclick = () =>
+    run(async () => {
+      const copy = await disk.previousRecovery();
+      if (!copy) {
+        notice("No local recovery copy is available.");
+        return;
+      }
+      const url = URL.createObjectURL(
+        new Blob(
+          [
+            JSON.stringify(
+              {
+                state: copy.state,
+                pendingEvent: copy.event || null,
+                recording: copy.audio
+                  ? {
+                      ...copy.audio,
+                      blob: undefined,
+                      audioAvailable: Boolean(copy.audio.blob),
+                    }
+                  : null,
+              },
+              null,
+              2,
+            ),
+          ],
+          {
+            type: "application/json",
+          },
+        ),
       );
-    else notice();
-  };
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "apni-kalam-recovery.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  $("download-recording").onclick = () =>
+    run(async () => {
+      const copy = await disk.previousRecovery();
+      if (!copy?.audio?.blob) {
+        notice("No retained recording is available.");
+        return;
+      }
+      const url = URL.createObjectURL(copy.audio.blob),
+        a = document.createElement("a");
+      a.href = url;
+      a.download = "apni-kalam-recovery.wav";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  $("reconnect").onclick = () => run(recover);
   $("sr-mode").onchange = () => {
     try {
       localStorage.setItem("apni-narration", sr() ? "screen-reader" : "app");
@@ -1034,6 +1249,28 @@ function setup() {
     audio.stop();
     if (draft) render();
   };
+  $("language").onchange = () =>
+    run(async () => {
+      const value = $("language").value;
+      try {
+        await act("language", { language: value }, false);
+        await health();
+        notice(
+          draft.language === "en"
+            ? "Language changed. Your saved words have not changed."
+            : "Language changed. Your saved words have not changed.",
+        );
+      } finally {
+        $("language").value = draft?.language || "hi";
+      }
+    });
+  $("voice-preview").onclick = () =>
+    run(async () => {
+      if (captureRequests || audio.capturePromise || record.audio || activeJob)
+        return;
+      audio.unlock();
+      await act("read_question");
+    });
   $("mic").onclick = () => run(listen);
   $("finish").onclick = () => audio.end();
   $("stop").onclick = () => run(stop);
@@ -1057,6 +1294,12 @@ function setup() {
         false,
       ),
     );
+  $("use-reader").onclick = () => {
+    $("sr-mode").checked = true;
+    $("sr-mode").dispatchEvent(new Event("change"));
+    $("use-reader").hidden = true;
+    $("read-done").focus();
+  };
   $("text-form").onsubmit = (e) => {
     e.preventDefault();
     run(async () => {
@@ -1083,25 +1326,13 @@ function setup() {
       audio.unlock();
       await audio.permission();
       $("permission-retry").hidden = true;
-      notice("माइक तैयार है।");
+      notice("Microphone ready.");
     });
   $("speech-retry").onclick = () =>
     run(async () => {
       await api("/api/speech/retry", { method: "POST" });
       await health();
     });
-  $("picker-repeat").onclick = () => run(() => showPicker(pickerMode));
-  $("picker-back").onclick = () => {
-    captureEpoch++;
-    audio.stop();
-    $("picker").hidden = true;
-    $("start").hidden = false;
-    document.body.dataset.view = "start";
-    $("start-settings").append($("narration-control"));
-    $("begin").focus();
-  };
-  $("picker-listen").onclick = () => run(listenPicker);
-  $("picker-stop").onclick = () => run(stop);
   wireStudentFeedback({
     state: () => ({
       draft,
@@ -1132,6 +1363,10 @@ function setup() {
     },
   });
   window.addEventListener("keydown", (e) => {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "m") {
+      e.preventDefault();
+      if (!$("mic").disabled) run(listen);
+    }
     const help = document.querySelector(".header-help");
     if (
       e.key === "?" &&
@@ -1162,14 +1397,31 @@ function setup() {
     audio.stop();
     lockControls();
     $("reconnect").hidden = false;
-    notice("संपर्क टूट गया। माइक बंद है। फिर जोड़ें चुनें।");
+    notice("Connection lost. Microphone off. Choose Reconnect.");
   });
 }
-run(async () => {
-  classroom = await api("/api/classroom");
-  setup();
-  record = await disk.read();
-  $("restore").hidden = !record.draftId;
-  $("begin").disabled = false;
-  await health();
-});
+async function bootstrap() {
+  try {
+    offline = false;
+    await loadLanguages();
+    classroom = await api("/api/classroom");
+    if (!setupDone) {
+      setup();
+      setupDone = true;
+    }
+    record = await disk.read();
+    const recovery = await disk.previousRecovery();
+    $("download-recovery").hidden = !recovery;
+    $("download-recording").hidden = !recovery?.audio?.blob;
+    $("restore").hidden = !record.draftId;
+    await health();
+    await openWorkspace();
+    localize();
+  } catch (e) {
+    $("begin").hidden = false;
+    throw e;
+  }
+}
+$("begin").onclick = () => run(bootstrap);
+$("reconnect").onclick = () => run(bootstrap);
+run(bootstrap);

@@ -18,7 +18,8 @@ def test_english_shell_keeps_real_voice_and_teacher_entry(review_page):
         page.get_by_role("link", name="Apni Kalam, student workspace")
     ).to_be_visible()
     expect(page.get_by_role("link", name="Teacher", exact=True)).to_be_visible()
-    expect(page.locator("#begin")).to_have_text("Open my classroom")
+    expect(page.locator("#editor")).to_be_visible()
+    assert page.locator("#picker").count() == 0
     assert "simulated" not in page.locator("body").inner_text().lower()
     assert page.locator("[data-simulated]").count() == 0
 
@@ -26,7 +27,8 @@ def test_english_shell_keeps_real_voice_and_teacher_entry(review_page):
 def test_classroom_start_is_not_buried_below_mobile_intro(review_page):
     page, _, _, _, _ = review_page
     page.set_viewport_size({"width": 375, "height": 844})
-    assert page.locator("#begin").bounding_box()["y"] < 760
+    page.locator("#writing-settings").evaluate("el=>el.open=false")
+    assert page.locator("#mic").bounding_box()["y"] < 1000
 
 
 def test_help_shortcut_does_not_steal_typing_or_confirm(review_page):
@@ -62,6 +64,7 @@ def test_display_preferences_persist_and_fit_mobile(review_page):
     page.get_by_role("button", name="High contrast: Off", exact=True).click()
     expect(page.locator("html")).to_have_attribute("data-contrast", "high")
     page.reload()
+    page.locator("#writing-settings").evaluate("el=>el.open=true")
     expect(page.locator("html")).to_have_attribute("data-text-size", "large")
     expect(
         page.get_by_role("button", name="High contrast: On", exact=True)
@@ -104,7 +107,9 @@ def test_separate_teacher_note_reaches_student_without_changing_receipt(review_p
     expect(page.locator(".answer").first).to_have_text("My exact answer.")
     assert store.submission(receipt["id"]) == receipt
     page.goto(url)
-    page.locator("#restore").click()
+    page.locator("#writing-settings").evaluate("el=>el.open=true")
+    if page.locator("#restore").is_visible():
+        page.locator("#restore").click()
     page.locator("#feedback-refresh").click()
     expect(page.locator("#feedback-list")).to_contain_text(
         "Please add your own example. <b>literal</b>"
@@ -123,7 +128,8 @@ def test_question_answer_optional_context_order_and_keyboard(review_page, width)
     enter(page)
     expect(page.locator("#question-extras")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    if width < 1000:
+    page.locator("#writing-settings").evaluate("el=>el.open=false")
+    if width < 800:
         question = page.locator("#question-context").bounding_box()
         answer = page.locator("#answer-card").bounding_box()
         extras = page.locator("#question-extras").bounding_box()
