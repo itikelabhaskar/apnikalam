@@ -7,8 +7,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
-import tempfile
 import threading
 import time
 import urllib.request
@@ -16,15 +14,23 @@ from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import Response
 from .words import normal
 from .audio import validate_wav
+from .neural_voice import (
+    LANGUAGES,
+    MAX_SPEED,
+    MAX_TEXT,
+    MIN_SPEED,
+    SpeechInputError,
+    VoiceBusy,
+    VoiceService,
+    VoiceUnavailable,
+)
 
 DEFAULT_PROFILE = "turbo"
 PROFILES = json.loads(Path(__file__).with_name("model_manifest.json").read_text())[
     "profiles"
 ]
-status = {
-    "recognition": {"state": "preparing"},
-    "synthesis": {"state": "preparing", "engine": "eSpeak NG Hindi"},
-}
+status = {"recognition": {"state": "preparing"}}
+voice_service = VoiceService(Path(os.environ.get("MODEL_CACHE", "/models")))
 model = None
 lock = threading.Lock()
 # Bound the working set even when two browser jobs, or a picker and a job,
@@ -136,7 +142,7 @@ def start_preparation():
 @asynccontextmanager
 async def lifespan(_app):
     start_preparation()
-    threading.Thread(target=check_synthesis, daemon=True).start()
+    voice_service.start_preparation()
     yield
 
 
@@ -145,52 +151,50 @@ app = FastAPI(lifespan=lifespan)
 
 @app.get("/health")
 def health():
-    return status
+    return {**status, "synthesis": voice_service.health()}
 
 
 @app.post("/retry")
 def retry():
     if status["recognition"]["state"] == "error":
         start_preparation()
-    threading.Thread(target=check_synthesis, daemon=True).start()
-    return status
+    voice_service.start_preparation()
+    return health()
 
 
 @app.post("/synthesize")
 def synthesize(body: dict):
     text = body.get("text", "")
-    if not isinstance(text, str) or not 1 <= len(text) <= 20000:
+    language = body.get("language", "hi")
+    speed = body.get("speed", 1.0)
+    if not isinstance(text, str) or not 1 <= len(text) <= MAX_TEXT or not text.strip():
         raise HTTPException(400, "Invalid speech segment")
-    with tempfile.TemporaryDirectory() as folder:
-        p = Path(folder) / "speech.wav"
-        try:
-            subprocess.run(
-                ["espeak-ng", "-v", "hi", "-s", "155", "-w", str(p), "--stdin"],
-                input=text.encode(),
-                check=True,
-                timeout=90,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-            )
-            data = p.read_bytes()
-            if not data.startswith(b"RIFF"):
-                raise ValueError("Invalid synthesis output")
-            status["synthesis"] = {"state": "ready", "engine": "eSpeak NG Hindi"}
-            return Response(data, media_type="audio/wav")
-        except Exception as ex:
-            status["synthesis"] = {"state": "error", "detail": str(ex)[:200]}
-            raise HTTPException(503, "Hindi synthesis unavailable") from ex
-
-
-def check_synthesis():
+    if "\x00" in text or any(0xD800 <= ord(char) <= 0xDFFF for char in text):
+        raise HTTPException(400, "Invalid speech segment")
+    if language not in LANGUAGES:
+        raise HTTPException(400, "Speech language must be en or hi")
+    if type(speed) not in (int, float) or not MIN_SPEED <= speed <= MAX_SPEED:
+        raise HTTPException(
+            400, f"Speech speed must be between {MIN_SPEED} and {MAX_SPEED}"
+        )
     try:
-        synthesize({"text": "अपनी कलम तैयार है।"})
-    except HTTPException:
-        pass  # synthesize records the explicit error state.
+        data = voice_service.synthesize(text, language, float(speed))
+    except SpeechInputError as ex:
+        raise HTTPException(400, str(ex)) from ex
+    except VoiceBusy as ex:
+        raise HTTPException(
+            429, "Local voice busy", headers={"Retry-After": "1"}
+        ) from ex
+    except VoiceUnavailable as ex:
+        raise HTTPException(503, ex.status) from ex
+    return Response(data, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
 @app.post("/transcribe")
 async def transcribe(request: Request):
+    language = request.headers.get("X-Speech-Language", "hi")
+    if language not in LANGUAGES:
+        raise HTTPException(400, "Speech language must be en or hi")
     if status["recognition"]["state"] != "ready":
         raise HTTPException(503, status["recognition"])
     data = await request.body()
@@ -201,17 +205,17 @@ async def transcribe(request: Request):
     # Run CPU work away from the ASGI loop, keeping health/retry responsive.
     import asyncio
 
-    return await asyncio.to_thread(recognize, data)
+    return await asyncio.to_thread(recognize, data, language)
 
 
-def recognize(data):
+def recognize(data, language="hi"):
     if not slots.acquire(blocking=False):
         raise HTTPException(429, "Speech busy", headers={"Retry-After": "3"})
     try:
         start = time.monotonic()
-        segments, info = model.transcribe(
+        segments, _ = model.transcribe(
             io.BytesIO(data),
-            language="hi",
+            language=language,
             task="transcribe",
             beam_size=5,
             condition_on_previous_text=False,

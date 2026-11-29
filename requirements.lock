@@ -61,10 +61,13 @@ idna==3.20
     #   httpx2
 numpy==2.4.6
     # via
+    #   -r requirements.in
     #   ctranslate2
     #   onnxruntime
 onnxruntime==1.32.0
-    # via faster-whisper
+    # via
+    #   -r requirements.in
+    #   faster-whisper
 packaging==26.4
     # via
     #   huggingface-hub

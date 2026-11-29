@@ -23,6 +23,7 @@ from .turns import (
     reprompt,
 )
 from .words import normal
+from .language import guide, language, recognised_text
 
 
 def digest(value):
@@ -125,9 +126,72 @@ class Store:
                 ):
                     raise Conflict("इस काम का नया संस्करण है। आज की सूची फिर खोलें।")
             d = initial(uid(), json.loads(p["data"]), assignment_data)
+            if assignment_data["id"] not in ["a1-v1", "a2-v1"]:
+                import re
+
+                d["language"] = (
+                    "hi"
+                    if re.search(
+                        r"[\u0900-\u097f]", assignment_data["questions"][0]["text"]
+                    )
+                    else "en"
+                )
             c.execute(
                 "INSERT INTO drafts VALUES (?,?,?,?)",
                 (d["id"], pupil, assignment, canonical(d)),
+            )
+            return d
+
+    def workspace(self, draft_id=None):
+        """A cookie-bound anonymous exercise; no roster or personal information required."""
+        with self.transaction() as c:
+            if draft_id:
+                row = c.execute(
+                    "SELECT data FROM drafts WHERE id=?", (draft_id,)
+                ).fetchone()
+                if row and json.loads(row["data"]).get("anonymous"):
+                    return json.loads(row["data"])
+            pupil = {
+                "id": uid(),
+                "name": "Learner " + uid()[:6],
+                "class": "Writing practice",
+            }
+            assignment = {
+                "id": "guided-science-v1",
+                "family": "guided-science",
+                "version": 1,
+                "title": "A little science, in your own words",
+                "subject": "Science",
+                "pupils": [],
+                "questions": [
+                    {
+                        "text": "How do green plants make their food? Explain in your own words.",
+                        "translations": {
+                            "en": "How do green plants make their food? Explain in your own words.",
+                            "hi": "हरे पौधे अपना भोजन कैसे बनाते हैं? अपने शब्दों में समझाइए।",
+                            "hi-Latn": "Hare paudhe apna bhojan kaise banate hain? Apne shabdon mein samjhaiye.",
+                        },
+                        "glossary": [
+                            {"label": "photosynthesis", "literal": "photosynthesis"},
+                            {"label": "chlorophyll", "literal": "chlorophyll"},
+                            {"label": "carbon dioxide", "literal": "carbon dioxide"},
+                        ],
+                    }
+                ],
+            }
+            c.execute(
+                "INSERT INTO pupils VALUES (?,?)", (pupil["id"], canonical(pupil))
+            )
+            c.execute(
+                "INSERT OR IGNORE INTO assignments VALUES (?,?)",
+                (assignment["id"], canonical(assignment)),
+            )
+            d = initial(uid(), pupil, assignment)
+            d.update(language="en", anonymous=True)
+            say(d, assignment["questions"][0]["text"])
+            c.execute(
+                "INSERT INTO drafts VALUES (?,?,?,?)",
+                (d["id"], pupil["id"], assignment["id"], canonical(d)),
             )
             return d
 
@@ -180,6 +244,21 @@ class Store:
             d = self._get(c, id)
             self._version(d, e)
             action = e
+            if e["action"] == "language":
+                active = [
+                    json.loads(row["data"])
+                    for row in c.execute(
+                        "SELECT data FROM jobs WHERE draft_id=?", (id,)
+                    )
+                ]
+                if any(
+                    j["status"] in ["queued", "running", "ready"]
+                    and not j.get("applied")
+                    for j in active
+                ):
+                    raise Refusal(
+                        str(guide(d, "लंबित पाठ या रिकॉर्डिंग के दौरान भाषा नहीं बदल सकती"))
+                    )
             if e["action"] == "apply_audio":
                 row = c.execute(
                     "SELECT * FROM jobs WHERE id=? AND draft_id=?", (e["jobId"], id)
@@ -209,7 +288,7 @@ class Store:
                         "action": "replace"
                         if j["purpose"] == "replacement"
                         else "text",
-                        "text": j["text"],
+                        "text": recognised_text(d, j["text"]),
                         "raw": j["raw"],
                         "provenance": "recovered recognition",
                     }
@@ -266,7 +345,7 @@ class Store:
         d["mode"] = "idle"
         d["receipt"] = receipt
         fresh(d)
-        say(d, "टीचर को भेज दिया। रसीद " + receipt["receipt"])
+        say(d, guide(d, "टीचर को भेज दिया। रसीद {receipt}", receipt=receipt["receipt"]))
         return receipt
 
     def _finalize(self, c, d, submission_id):
@@ -278,7 +357,12 @@ class Store:
             (d["id"], d["contentRevision"]),
         ).fetchone()
         if existing:
-            return json.loads(existing["data"])
+            receipt = json.loads(existing["data"])
+            if receipt["sha256"] != p["snapshotHash"]:
+                raise Conflict(
+                    "Reviewed copy differs from the existing receipt. Review the current copy again."
+                )
+            return receipt
         if c.execute(
             "SELECT 1 FROM submissions WHERE id=?", (submission_id,)
         ).fetchone():
@@ -489,6 +573,7 @@ class Store:
     def audio_matches(self, j, d):
         if (
             j["contentRevision"] != d["contentRevision"]
+            or j.get("language", "hi") != language(d)
             or j["target"] != self.audio_target(d)
             or j["question"] != d["question"]
             or CAPTURE_PURPOSES.get(d["mode"]) != j["purpose"]
@@ -568,6 +653,7 @@ class Store:
                 "target": self.audio_target(d),
                 "question": d["question"],
                 "proposalId": (d.get("proposal") or {}).get("id"),
+                "language": language(d),
                 "applied": False,
                 "metrics": metrics,
             }

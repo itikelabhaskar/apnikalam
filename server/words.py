@@ -10,6 +10,32 @@ MENUS = json.loads(
 )
 PROMPTS = MENUS["prompts"]
 
+EN_COMMANDS = {
+    "read_question": ["read question", "question please"],
+    "next_question": ["next question"],
+    "previous_question": ["previous question"],
+    "choose_words": ["repair words", "choose words", "edit words"],
+    "choose_sentence": ["choose sentence", "choose a sentence"],
+    "glossary": ["word list", "teacher word list", "teacher's word list"],
+    "spell": ["spell by letter", "spell word"],
+    "inspect": ["inspect spelling", "read letters", "check spelling"],
+    "delete": ["delete sentence"],
+    "undo": ["undo", "undo last change"],
+    "submit": ["review assignment", "send to teacher", "submit assignment"],
+    "repeat": ["read again", "repeat"],
+    "help": ["help"],
+    "cancel": ["cancel", "cancel change"],
+    "back": ["go back", "back"],
+    "page_next": ["next page"],
+    "page_previous": ["previous page"],
+    "spell_letters": ["hindi letters"],
+    "spell_marks": ["vowel marks"],
+    "spell_latin": ["english letters", "latin letters"],
+    "spell_signs": ["numbers and symbols"],
+    "spell_pop": ["remove last letter", "remove last piece"],
+    "spell_done": ["use spelling", "done spelling"],
+}
+
 
 def normal(s):
     return u.normalize("NFC", s).strip()
@@ -40,6 +66,15 @@ NUMBER_NAMES = {
     name: i for table in [HI_NUMBERS, ROMAN_NUMBERS] for i, name in enumerate(table)
 }
 NUMBER_NAMES.update({"पांच": 5, "छः": 6, "छह": 6, "panch": 5, "char": 4})
+_EN_SMALL = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+NUMBER_NAMES.update({name: i for i, name in enumerate(_EN_SMALL)})
+for _ten, _name in enumerate(
+    "twenty thirty forty fifty sixty seventy eighty ninety".split(), 2
+):
+    NUMBER_NAMES[_name] = _ten * 10
+    for _unit in range(1, 10):
+        NUMBER_NAMES[_name + " " + _EN_SMALL[_unit]] = _ten * 10 + _unit
+        NUMBER_NAMES[_name + "-" + _EN_SMALL[_unit]] = _ten * 10 + _unit
 
 
 def number(s):
@@ -80,6 +115,15 @@ def command(s, bare=False):
     if m:
         literal = m[1].strip()
     s = comparison(literal)
+    for action, aliases in EN_COMMANDS.items():
+        if s in aliases:
+            return action, None
+    english_question = re.fullmatch(r"question (.+)", s)
+    if english_question and number(english_question[1]):
+        return "question", number(english_question[1])
+    english_replace = re.fullmatch(r"replace (.+?) with (.+)", literal, re.I)
+    if english_replace:
+        return "one_replace", english_replace.groups()
     for item in MENUS["commands"]:
         if s in item["aliases"]:
             return (item["action"], None)
@@ -165,8 +209,33 @@ NAMES.update(
 )
 
 
-def character_names(s):
+def character_names(s, language="hi"):
     for c in s:
+        if language in ["en", "hi-Latn"]:
+            if c.isascii() and c.isalpha():
+                yield ("Capital " if c.isupper() else "Lowercase ") + c.upper()
+            elif c.isdecimal():
+                yield (
+                    "ASCII digit "
+                    if c.isascii()
+                    else "Devanagari digit "
+                    if "०" <= c <= "९"
+                    else u.name(c) + " digit "
+                ) + str(int(c))
+            elif c in {" ", ".", ",", "?", "!", "-", "'", "\n"}:
+                yield {
+                    " ": "space",
+                    ".": "full stop",
+                    ",": "comma",
+                    "?": "question mark",
+                    "!": "exclamation mark",
+                    "-": "hyphen",
+                    "'": "apostrophe",
+                    "\n": "new line",
+                }[c]
+            else:
+                yield u.name(c, "Unknown character") + " U+" + format(ord(c), "04X")
+            continue
         if c in NAMES:
             name = NAMES[c]
         elif c.isascii() and c.isalpha():
@@ -180,14 +249,14 @@ def character_names(s):
         yield name
 
 
-def inspect_text(s):
-    return " ; ".join(character_names(s))
+def inspect_text(s, language="hi"):
+    return " ; ".join(character_names(s, language))
 
 
-def inspect_segments(s, limit=2000):
+def inspect_segments(s, limit=2000, language="hi"):
     segment = []
     length = 0
-    for name in character_names(s):
+    for name in character_names(s, language):
         if segment and length + len(name) + 3 > limit:
             yield " ; ".join(segment)
             segment = []

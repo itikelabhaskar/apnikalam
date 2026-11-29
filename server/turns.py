@@ -6,6 +6,15 @@ import json
 import re
 import uuid
 import unicodedata
+from .language import (
+    Guide,
+    guide,
+    language,
+    content_language,
+    recognised_text,
+    romanize,
+    LANGUAGES,
+)
 from .words import (
     normal,
     tokens,
@@ -83,7 +92,7 @@ def initial(id, pupil, assignment):
         "speech": [],
     }
     fresh(d)
-    say(d, question(d)["text"])
+    say(d, question_speech(d))
     return d
 
 
@@ -91,9 +100,42 @@ def question(d):
     return d["assignment"]["questions"][d["question"]]
 
 
+def question_speech(d, q=None):
+    q = q or question(d)
+    if language(d) == "hi-Latn" and q.get("translations", {}).get("hi"):
+        return Guide(q["text"], q["translations"]["hi"], "hi")
+    return q["text"]
+
+
+def literal_speech(d, text, raw=None):
+    if (
+        language(d) == "hi-Latn"
+        and isinstance(raw, str)
+        and re.search(r"[\u0900-\u097f]", raw)
+        and romanize(raw) == text
+    ):
+        return Guide(text, raw, "hi")
+    return text
+
+
 def say(d, *texts):
     d["speech"] = [
-        {"id": hashlib.sha256(t.encode()).hexdigest(), "text": t} for t in texts if t
+        t
+        if isinstance(t, dict)
+        else {
+            "id": hashlib.sha256(
+                (
+                    getattr(t, "lang", content_language(t, d))
+                    + ":"
+                    + getattr(t, "spoken", t)
+                ).encode()
+            ).hexdigest(),
+            "text": str(t),
+            "spokenText": getattr(t, "spoken", str(t)),
+            "language": getattr(t, "lang", content_language(t, d)),
+        }
+        for t in texts
+        if t
     ]
 
 
@@ -111,13 +153,13 @@ def target(d):
 def require_target(d):
     t = target(d)
     if not t:
-        raise Conflict("पहले एक वाक्य लिखिए")
+        raise Conflict(guide(d, "पहले एक वाक्य लिखिए"))
     return t
 
 
 def require_settled(d):
     if d["proposal"] or d["mode"] not in ["idle", "sentences"]:
-        raise Conflict("पहले लंबित बदलाव पूरा करें या रद्द करें")
+        raise Conflict(guide(d, "पहले लंबित बदलाव पूरा करें या रद्द करें"))
 
 
 def proposal(d, kind, text="", **extra):
@@ -143,24 +185,33 @@ def narrate(d):
     if kind == "submit":
         speech = []
         for q in p["snapshot"]["questions"]:
-            speech.append(q["text"])
-            speech.extend(
-                [s["text"] for s in q["sentences"]] or ["इस प्रश्न का उत्तर खाली है।"]
+            speech.append(
+                Guide(q["text"], q["spokenText"], q["speechLanguage"])
+                if q.get("spokenText")
+                else q["text"]
             )
-        say(d, *speech, PROMPTS["submit"])
+            speech.extend(
+                [
+                    literal_speech(d, s["text"], s.get("pronunciation"))
+                    for s in q["sentences"]
+                ]
+                or [guide(d, "इस प्रश्न का उत्तर खाली है।")]
+            )
+        say(d, *speech, guide(d, PROMPTS["submit"]))
     else:
         notes = []
         if kind == "replace":
             notes += [
-                "पहले: " + p["before"],
-                "अब: " + p["text"],
-                *inspect_segments(p.get("replacement", "")),
+                guide(d, "पहले: {text}", text=p["before"]),
+                guide(d, "अब: {text}", text=p["text"]),
+                *inspect_segments(p.get("replacement", ""), language=language(d)),
             ]
         else:
-            notes += [p["text"] or "बदलाव वापस होगा"]
-        if re.search("[A-Za-z]", p["text"]):
-            notes += ["इस वाक्य में अंग्रेज़ी अक्षर भी हैं।"]
-        say(d, *notes, PROMPTS.get(kind, PROMPTS["save"]))
+            notes += [
+                literal_speech(d, p["text"], p.get("raw"))
+                or guide(d, "बदलाव वापस होगा")
+            ]
+        say(d, *notes, guide(d, PROMPTS.get(kind, PROMPTS["save"])))
 
 
 def make_snapshot(d):
@@ -170,9 +221,14 @@ def make_snapshot(d):
             k: d["assignment"][k] for k in ["id", "title", "subject", "version"]
         },
         "contentRevision": d["contentRevision"],
+        "language": language(d),
         "questions": [
             {
                 "text": q["text"],
+                "spokenText": getattr(question_speech(d, q), "spoken", q["text"]),
+                "speechLanguage": getattr(
+                    question_speech(d, q), "lang", content_language(q["text"], d)
+                ),
                 "sentences": [
                     copy.deepcopy(s) for s in d["sentences"] if s["question"] == i
                 ],
@@ -182,7 +238,7 @@ def make_snapshot(d):
     }
 
 
-def undo_description(before, after):
+def undo_description(d, before, after):
     previous = {s["id"]: s for s in before}
     current = {s["id"]: s for s in after}
     parts = []
@@ -205,6 +261,13 @@ def undo_description(before, after):
             + " । वापस लेने पर: "
             + (new["text"] if new else "यह वाक्य हटेगा")
         )
+        if language(d) == "en":
+            text = (
+                f"Question {reference['question'] + 1}, sentence {ordinal}. Now: "
+                + (old["text"] if old else "empty")
+                + ". After undo: "
+                + (new["text"] if new else "sentence removed")
+            )
         parts.append((key, text))
     return " । ".join(p[1] for p in parts)
 
@@ -220,12 +283,16 @@ def apply_content(d):
         for s in d["sentences"]:
             if s["id"] == p["targetId"]:
                 s["text"] = p["text"]
+                s.pop("pronunciation", None)
+                if isinstance(literal_speech(d, p["text"], p.get("raw")), Guide):
+                    s["pronunciation"] = p["raw"]
     else:
         if sum(s["question"] == d["question"] for s in d["sentences"]) >= 100:
-            raise Conflict("इस प्रश्न में 100 वाक्य पूरे हैं")
-        d["sentences"].append(
-            {"id": uid(), "question": d["question"], "text": p["text"]}
-        )
+            raise Conflict(guide(d, "इस प्रश्न में 100 वाक्य पूरे हैं"))
+        sentence = {"id": uid(), "question": d["question"], "text": p["text"]}
+        if isinstance(literal_speech(d, p["text"], p.get("raw")), Guide):
+            sentence["pronunciation"] = p["raw"]
+        d["sentences"].append(sentence)
         d["targetId"] = None
     d["contentRevision"] += 1
     d["receipt"] = None  # Previous immutable receipts remain in the teacher inbox.
@@ -246,10 +313,10 @@ def apply_content(d):
     say(
         d,
         {
-            "delete": "वाक्य हटाया गया।",
-            "undo": "बदलाव वापस लिया गया।",
-            "replace": "सुधार सहेजा गया।",
-        }.get(p["kind"], "वाक्य सहेजा गया।"),
+            "delete": guide(d, "वाक्य हटाया गया।"),
+            "undo": guide(d, "बदलाव वापस लिया गया।"),
+            "replace": guide(d, "सुधार सहेजा गया।"),
+        }.get(p["kind"], guide(d, "वाक्य सहेजा गया।")),
     )
 
 
@@ -262,7 +329,7 @@ def check_binding(d, e):
         or not e.get("replyNonce")
         or e.get("replyNonce") != p["replyNonce"]
     ):
-        raise Conflict("नया पाठ सुनें और फिर जवाब दें")
+        raise Conflict(guide(d, "नया पाठ सुनें और फिर जवाब दें"))
 
 
 def menu_speech(d):
@@ -286,17 +353,22 @@ def menu_speech(d):
         ]
     elif mode == "spelling":
         items = [
-            str(i) + ". " + inspect_text(c)
+            str(i) + ". " + inspect_text(c, language=language(d))
             for i, c in enumerate(ALPHABETS[d["alphabet"]], 1)
         ]
     else:
         return
     d["menuItems"] = items
-    say(d, *items[start : start + 5], "नंबर बोलिए। आगे या पीछे से पन्ना बदलें।")
+    say(d, *items[start : start + 5], guide(d, "नंबर बोलिए। आगे या पीछे से पन्ना बदलें।"))
 
 
 def range_reply(s):
-    parts = re.split(r"\s+(?:से|se)\s+|\s*[–-]\s*", s)
+    whole = number(s)
+    if whole is not None:
+        return (whole, whole) if whole else None
+    parts = re.split(r"\s+(?:से|se|to|through)\s+", s, flags=re.I)
+    if len(parts) == 1:
+        parts = re.split(r"\s*[–-]\s*", s)
     if len(parts) == 1:
         n = number(s)
         return (n, n) if n else None
@@ -342,20 +414,28 @@ def reprompt(d, reason):
         menu_speech(d)
         if d["mode"] == "spelling" and d["pieces"]:
             options = [s["text"] for s in d["speech"]]
-            say(d, "अब तक लिखे अक्षर।", *inspect_segments("".join(d["pieces"])), *options)
+            say(
+                d,
+                guide(d, "अब तक लिखे अक्षर।"),
+                *inspect_segments("".join(d["pieces"]), language=language(d)),
+                *options,
+            )
     elif d["mode"] == "replacement":
         selection = selected_text(d)
         say(
             d,
-            "चुना हुआ पाठ: " + selection if selection else "",
-            "चुने हुए स्थान के लिए नया शब्द बोलिए। या कलम सूची, या कलम अक्षर से लिखो कहिए।",
+            guide(d, "चुना हुआ पाठ: {text}", text=selection) if selection else "",
+            guide(
+                d,
+                "चुने हुए स्थान के लिए नया शब्द बोलिए। या कलम सूची, या कलम अक्षर से लिखो कहिए।",
+            ),
         )
     else:
-        say(d, question(d)["text"], "अपना वाक्य फिर बोलिए।")
+        say(d, question_speech(d), guide(d, "अपना वाक्य फिर बोलिए।"))
     if reason:
-        d["speech"] = [
-            {"id": hashlib.sha256(reason.encode()).hexdigest(), "text": reason}
-        ] + d["speech"]
+        options = d["speech"]
+        say(d, guide(d, reason))
+        d["speech"] += options
     return d
 
 
@@ -365,20 +445,38 @@ def reduce(d, e):
     a = e["action"]
     say(d)
     if a == "resume":
-        identity = f"{d['pupil']['name']}। {d['assignment']['title']}। संस्करण {d['assignment']['version']}। काम फिर खुला।"
+        identity = guide(d, "काम फिर खुला।")
         if d["mode"] in MENU_MODES or d["mode"] == "replacement":
             return reprompt(d, identity)
         fresh(d)
         if d["proposal"]:
             d["mode"] = "reading_back"
             narrate(d)
-            say(d, identity, *(s["text"] for s in d["speech"]))
+            say(d, identity, *d["speech"])
         else:
-            say(d, identity, question(d)["text"])
+            say(d, identity, question_speech(d))
             d["mode"] = "idle"
+    elif a == "language":
+        selected = e.get("language")
+        if selected not in LANGUAGES:
+            raise Refusal("Choose English, Hindi or Roman Hindi.")
+        require_settled(d)
+        if selected != language(d):
+            # A reviewed copy includes its presented question and language as well as answers.
+            d["contentRevision"] += 1
+            d["receipt"] = None
+        d["language"] = selected
+        if d.get("anonymous"):
+            for q in d["assignment"]["questions"]:
+                q["text"] = q["translations"][selected]
+        fresh(d)
+        say(d, guide(d, "भाषा बदल गई। सहेजे शब्द नहीं बदले।"), question_speech(d))
     elif a == "reprompt":
         return reprompt(
-            d, normal(e.get("reason", "यह जवाब नहीं लिया गया। फिर प्रयास करें।"))[:500]
+            d,
+            normal(e.get("reason", guide(d, "यह जवाब नहीं लिया गया। फिर प्रयास करें।")))[
+                :500
+            ],
         )
     elif a == "input_failed":
         if d["mode"] == "awaiting_reply" and d["proposal"]:
@@ -392,7 +490,7 @@ def reduce(d, e):
                     "yes": None,
                 },
             )
-        return reprompt(d, "आवाज़ समझ नहीं आई। फिर प्रयास करें।")
+        return reprompt(d, guide(d, "आवाज़ समझ नहीं आई। फिर प्रयास करें।"))
     elif a == "readback_done":
         p = d["proposal"]
         if (
@@ -401,7 +499,7 @@ def reduce(d, e):
             or e.get("proposalId") != p["id"]
             or e.get("promptNonce") != p["promptNonce"]
         ):
-            raise Conflict("पढ़ना फिर शुरू करें")
+            raise Conflict(guide(d, "पढ़ना फिर शुरू करें"))
         p["replyNonce"] = uid()
         d["mode"] = "awaiting_reply"
         d["nonce"] = p["replyNonce"]
@@ -409,7 +507,7 @@ def reduce(d, e):
         check_binding(d, e)
         if e.get("yes") is True:
             if d["proposal"]["kind"] == "submit":
-                raise Conflict("समीक्षा की जमा क्रिया उपयोग करें")
+                raise Conflict(guide(d, "समीक्षा की जमा क्रिया उपयोग करें"))
             apply_content(d)
         elif e.get("yes") is False:
             p = d["proposal"]
@@ -422,27 +520,35 @@ def reduce(d, e):
                 d["proposal"] = None
                 d["mode"] = "replacement"
                 fresh(d)
-                say(d, "सुधार नहीं सहेजा। चुने हुए स्थान के लिए नया शब्द बोलिए।")
+                say(d, guide(d, "सुधार नहीं सहेजा। चुने हुए स्थान के लिए नया शब्द बोलिए।"))
             elif p["kind"] == "save":
                 d["mode"] = "rejected"
                 fresh(d)
-                say(d, "फिर बोलिए या कलम शब्द चुनो कहिए। लंबित पाठ अभी सहेजा नहीं गया।")
+                say(
+                    d,
+                    guide(
+                        d, "फिर बोलिए या कलम शब्द चुनो कहिए। लंबित पाठ अभी सहेजा नहीं गया।"
+                    ),
+                )
             else:
                 d["proposal"] = None
                 d["mode"] = "idle"
                 fresh(d)
-                say(d, "रद्द हुआ। उत्तर नहीं बदले।")
+                say(d, guide(d, "रद्द हुआ। उत्तर नहीं बदले।"))
         else:
             d["unknowns"] += 1
-            say(d, "केवल हाँ या नहीं बोलिए।")
+            say(d, guide(d, "केवल हाँ या नहीं बोलिए।"))
             if d["unknowns"] >= 2:
                 d["replyPaused"] = True
-                say(d, "जवाब समझ नहीं आया। माइक बंद है। फिर सुनें या जवाब नियंत्रण चुनें।")
+                say(
+                    d,
+                    guide(d, "जवाब समझ नहीं आया। माइक बंद है। फिर सुनें या जवाब नियंत्रण चुनें।"),
+                )
     elif a == "text":
         if d["mode"] in ["replacement", "spelling"]:
             return reduce(d, {**e, "action": "replace"})
         if d["proposal"] and d["mode"] != "rejected":
-            raise Conflict("पहले लंबित वाक्य का निर्णय करें")
+            raise Conflict(guide(d, "पहले लंबित वाक्य का निर्णय करें"))
         target_id = d["proposal"].get("targetId") if d["proposal"] else None
         text = literal_text(e["text"])
         d["selection"] = None
@@ -457,7 +563,7 @@ def reduce(d, e):
     elif a in ["cancel", "back"]:
         if a == "back" and d["mode"] in ["glossary", "spelling"]:
             d["mode"] = "replacement"
-            say(d, "नया शब्द बोलिए।")
+            say(d, guide(d, "नया शब्द बोलिए।"))
         elif a == "back" and d["proposal"]:
             d["mode"] = "reading_back"
             fresh(d)
@@ -466,7 +572,7 @@ def reduce(d, e):
             d["proposal"] = None
             d["selection"] = None
             d["mode"] = "idle"
-            say(d, "लंबित बदलाव रद्द हुआ। सहेजा पाठ सुरक्षित है।")
+            say(d, guide(d, "लंबित बदलाव रद्द हुआ। सहेजा पाठ सुरक्षित है।"))
         fresh(d)
     elif a in ["choose_words", "choose_sentence", "glossary", "spell"]:
         if a == "choose_sentence":
@@ -475,9 +581,9 @@ def reduce(d, e):
         else:
             require_target(d)
             if d["proposal"] and d["proposal"]["kind"] not in ["save", "replace"]:
-                raise Conflict("पहले लंबित निर्णय पूरा करें")
+                raise Conflict(guide(d, "पहले लंबित निर्णय पूरा करें"))
             if a in ["glossary", "spell"] and not d["selection"]:
-                raise Conflict("पहले शब्द या शब्दों की सीमा चुनें")
+                raise Conflict(guide(d, "पहले शब्द या शब्दों की सीमा चुनें"))
             d["mode"] = {
                 "choose_words": "words",
                 "glossary": "glossary",
@@ -485,6 +591,9 @@ def reduce(d, e):
             }[a]
             if a == "spell":
                 d["pieces"] = []
+                d["alphabet"] = (
+                    "latin" if language(d) in ["en", "hi-Latn"] else "letters"
+                )
         d["page"] = 0
         fresh(d)
         menu_speech(d)
@@ -494,14 +603,14 @@ def reduce(d, e):
             s["id"] == e["sentenceId"] and s["question"] == d["question"]
             for s in d["sentences"]
         ):
-            raise Conflict("यह वाक्य इस प्रश्न का नहीं है")
+            raise Conflict(guide(d, "यह वाक्य इस प्रश्न का नहीं है"))
         d["targetId"] = e["sentenceId"]
         d["mode"] = "idle"
         say(d, require_target(d)["text"])
         fresh(d)
     elif a == "select_range":
         if d["mode"] != "words":
-            raise Conflict("पहले शब्द सूची खोलें")
+            raise Conflict(guide(d, "पहले शब्द सूची खोलें"))
         t = require_target(d)
         first, last = e["first"], e["last"]
         replace_span(t["text"], first, last, "जाँच")
@@ -521,17 +630,21 @@ def reduce(d, e):
         )
         say(
             d,
-            f"{first} से {last}: " + selected,
-            "अंदर बदलने वाली जगह और चिन्ह: " + inspect_text(separators)
+            guide(d, "{first} से {last}: {text}", first=first, last=last, text=selected),
+            guide(
+                d,
+                "अंदर बदलने वाली जगह और चिन्ह: {text}",
+                text=inspect_text(separators, language=language(d)),
+            )
             if last > first and separators
             else "",
-            "नया शब्द बोलिए, या कलम सूची, या कलम अक्षर से लिखो कहिए।",
+            guide(d, "नया शब्द बोलिए, या कलम सूची, या कलम अक्षर से लिखो कहिए।"),
         )
     elif a == "replace":
         sel = d["selection"]
         t = require_target(d)
         if not sel or t["text"] != sel["text"] or t.get("id") != sel["targetId"]:
-            raise Conflict("शब्द फिर चुनें")
+            raise Conflict(guide(d, "शब्द फिर चुनें"))
         text = literal_text(e["text"])
         revised = literal_text(replace_span(t["text"], sel["first"], sel["last"], text))
         base = d["proposal"]
@@ -550,11 +663,11 @@ def reduce(d, e):
         )
     elif a == "glossary_pick":
         if d["mode"] != "glossary":
-            raise Conflict("पहले शब्द सूची खोलें")
+            raise Conflict(guide(d, "पहले शब्द सूची खोलें"))
         options = question(d)["glossary"]
         n = e["number"]
         if not 1 <= n <= len(options):
-            raise Conflict("सूची में यह नंबर नहीं है")
+            raise Conflict(guide(d, "सूची में यह नंबर नहीं है"))
         return reduce(
             d,
             {
@@ -566,7 +679,7 @@ def reduce(d, e):
         )
     elif a.startswith("spell_"):
         if d["mode"] != "spelling":
-            raise Conflict("पहले अक्षर से लिखो चुनें")
+            raise Conflict(guide(d, "पहले अक्षर से लिखो चुनें"))
         if a in ["spell_letters", "spell_marks", "spell_latin", "spell_signs"]:
             d["alphabet"] = a.split("_")[1]
             d["page"] = 0
@@ -575,14 +688,20 @@ def reduce(d, e):
             chars = ALPHABETS[d["alphabet"]]
             n = e["number"]
             if not 1 <= n <= len(chars):
-                raise Conflict("अक्षर नंबर सही नहीं है")
+                raise Conflict(guide(d, "अक्षर नंबर सही नहीं है"))
             compose(d["pieces"] + [chars[n - 1]])
             d["pieces"].append(chars[n - 1])
-            say(d, *inspect_segments("".join(d["pieces"])))
+            say(d, *inspect_segments("".join(d["pieces"]), language=language(d)))
         elif a == "spell_pop":
             if d["pieces"]:
                 d["pieces"].pop()
-            say(d, *(list(inspect_segments("".join(d["pieces"]))) or ["अक्षर खाली हैं"]))
+            say(
+                d,
+                *(
+                    list(inspect_segments("".join(d["pieces"]), language=language(d)))
+                    or [guide(d, "अक्षर खाली हैं")]
+                ),
+            )
         elif a == "spell_done":
             return reduce(
                 d,
@@ -596,7 +715,7 @@ def reduce(d, e):
         fresh(d)
     elif a == "inspect":
         t = require_target(d)
-        say(d, *inspect_segments(selected_text(d) or t["text"]))
+        say(d, *inspect_segments(selected_text(d) or t["text"], language=language(d)))
     elif a == "delete":
         require_settled(d)
         t = require_target(d)
@@ -606,12 +725,12 @@ def reduce(d, e):
             return reduce(d, {**e, "action": "cancel"})
         require_settled(d)
         if not d["revisions"]:
-            raise Conflict("वापस लेने के लिए कोई बदलाव नहीं है")
+            raise Conflict(guide(d, "वापस लेने के लिए कोई बदलाव नहीं है"))
         r = d["revisions"][-1]
         proposal(
             d,
             "undo",
-            undo_description(r["before"], d["sentences"]),
+            undo_description(d, r["before"], d["sentences"]),
             restore=r["before"],
         )
     elif a in ["next_question", "previous_question", "question"]:
@@ -622,20 +741,25 @@ def reduce(d, e):
             else d["question"] + (1 if a == "next_question" else -1)
         )
         if not 0 <= n < len(d["assignment"]["questions"]):
-            raise Conflict("इस दिशा में प्रश्न नहीं है")
+            raise Conflict(guide(d, "इस दिशा में प्रश्न नहीं है"))
         d["question"] = n
         d["mode"] = "idle"
         d["targetId"] = None
         d["selection"] = None
         fresh(d)
-        say(d, question(d)["text"])
+        say(d, question_speech(d))
     elif a == "read_question":
-        say(d, question(d)["text"])
+        say(d, question_speech(d))
     elif a == "submit":
         require_settled(d)
         if not d["sentences"]:
-            raise Conflict("कम से कम एक वाक्य सहेजें")
-        snap = make_snapshot(d)
+            raise Conflict(guide(d, "कम से कम एक वाक्य सहेजें"))
+        delivered = d.get("receipt")
+        snap = (
+            copy.deepcopy(delivered["snapshot"])
+            if delivered and delivered.get("contentRevision") == d["contentRevision"]
+            else make_snapshot(d)
+        )
         proposal(
             d,
             "submit",
@@ -644,10 +768,10 @@ def reduce(d, e):
         )
     elif a in ["page_next", "page_previous"]:
         if d["mode"] not in ["words", "sentences", "glossary", "spelling"]:
-            raise Conflict("पहले सूची खोलें")
+            raise Conflict(guide(d, "पहले सूची खोलें"))
         n = d["page"] + (1 if a == "page_next" else -1)
         if not 0 <= n < max(1, (len(d.get("menuItems", [])) + 4) // 5):
-            raise Conflict("इस दिशा में पन्ना नहीं है")
+            raise Conflict(guide(d, "इस दिशा में पन्ना नहीं है"))
         d["page"] = n
         menu_speech(d)
         fresh(d)
@@ -661,14 +785,24 @@ def reduce(d, e):
         elif d["mode"] in ["words", "sentences", "glossary", "spelling"]:
             menu_speech(d)
         else:
-            say(d, require_target(d)["text"] if target(d) else question(d)["text"])
+            say(d, require_target(d)["text"] if target(d) else question_speech(d))
     elif a == "help":
-        say(d, "हर आदेश से पहले कलम कहें।", *[i["label"] for i in MENUS["commands"]])
+        from .words import EN_COMMANDS
+
+        say(
+            d,
+            guide(d, "हर आदेश से पहले कलम कहें।"),
+            *(
+                ["Kalam, " + aliases[0] for aliases in EN_COMMANDS.values()]
+                if language(d) == "en"
+                else [guide(d, i["label"]) for i in MENUS["commands"]]
+            ),
+        )
     elif a == "switch":
         require_settled(d)
-        say(d, "विद्यार्थी और काम चुनने के लिए शुरुआत पर लौटें।")
+        say(d, guide(d, "विद्यार्थी और काम चुनने के लिए शुरुआत पर लौटें।"))
     else:
-        raise Conflict("यह क्रिया उपलब्ध नहीं है")
+        raise Conflict(guide(d, "यह क्रिया उपलब्ध नहीं है"))
     if (
         a in ["inspect", "help", "read_question"]
         and d["proposal"]
@@ -734,6 +868,20 @@ def interpret(d, text, purpose):
         }
     if purpose == "menu_reply":
         if d["mode"] == "spelling":
+            letter = re.fullmatch(
+                r"(capital|uppercase|lowercase|small)\s+(?:letter\s+)?([a-z])",
+                normal(text).strip(" .,!?").casefold(),
+            )
+            if letter and d["alphabet"] == "latin":
+                c = (
+                    letter[2].upper()
+                    if letter[1] in ["capital", "uppercase"]
+                    else letter[2]
+                )
+                return {
+                    "action": "spell_piece",
+                    "number": ALPHABETS["latin"].index(c) + 1,
+                }
             aliases = [
                 c
                 for c, names in MENUS["spellingAliases"].items()
@@ -759,10 +907,12 @@ def interpret(d, text, purpose):
                 ss = [s for s in d["sentences"] if s["question"] == d["question"]]
                 if 1 <= n <= len(ss):
                     return {"action": "select_sentence", "sentenceId": ss[n - 1]["id"]}
-        raise Conflict("नंबर समझ नहीं आया। फिर चुनें।")
+        raise Conflict(guide(d, "नंबर समझ नहीं आया। फिर चुनें।"))
     return {
         "action": "replace" if purpose == "replacement" else "text",
-        "text": text,
+        "text": recognised_text(d, text),
         "raw": text,
-        "provenance": "recognition",
+        "provenance": "romanized recognition"
+        if language(d) == "hi-Latn"
+        else "recognition",
     }

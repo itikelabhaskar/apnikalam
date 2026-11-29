@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import csv
 import io
+import json
 from datetime import datetime
 import hashlib
 import hmac
@@ -17,7 +18,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from .db import Store, Conflict, Capacity, Refusal
 from .turns import target, selected_text, CAPTURE_PURPOSES
-from .words import MENUS, tokens, ALPHABETS, inspect_text, number
+from .words import MENUS, tokens, ALPHABETS, inspect_text, number, EN_COMMANDS
+from .language import guide, content_language, romanize
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 SPEECH = os.environ.get("SPEECH_URL", "http://speech:8001")
@@ -65,7 +67,14 @@ def create_app(path=None):
             return
         j, audio = work
         try:
-            r = httpx.post(SPEECH + "/transcribe", content=audio, timeout=150)
+            r = httpx.post(
+                SPEECH + "/transcribe",
+                content=audio,
+                headers={
+                    "X-Speech-Language": "en" if j.get("language") == "en" else "hi"
+                },
+                timeout=150,
+            )
             r.raise_for_status()
             result = r.json()
             if not result.get("text"):
@@ -103,8 +112,15 @@ def create_app(path=None):
 
     @app.exception_handler(Conflict)
     async def conflict(request, ex):
+        detail = str(ex)
+        path = request.url.path.split("/")
+        if len(path) > 3 and path[2] == "drafts":
+            try:
+                detail = str(guide(store.get(path[3]), detail))
+            except Conflict:
+                pass
         return JSONResponse(
-            {"detail": str(ex)},
+            {"detail": detail},
             status_code=429
             if isinstance(ex, Capacity)
             else 422
@@ -142,9 +158,22 @@ def create_app(path=None):
     def classroom(pupil: str | None = None):
         return {
             **store.classroom(pupil),
-            "menus": MENUS,
+            "menus": {
+                **MENUS,
+                "englishCommands": EN_COMMANDS,
+                "romanCommands": {
+                    c["action"]: romanize(c["label"]) for c in MENUS["commands"]
+                },
+            },
             "alphabets": {
-                k: [{"literal": v, "label": inspect_text(v)} for v in vs]
+                k: [
+                    {
+                        "literal": v,
+                        "label": inspect_text(v),
+                        "englishLabel": inspect_text(v, language="en"),
+                    }
+                    for v in vs
+                ]
                 for k, vs in ALPHABETS.items()
             },
             "demoPassword": None
@@ -152,9 +181,30 @@ def create_app(path=None):
             else "demo-kalam",
         }
 
+    @app.get("/api/languages")
+    def languages():
+        copy = json.loads((WEB / "ui-text.json").read_text(encoding="utf8"))
+        return {
+            "hi": copy,
+            "hi-Latn": {key: romanize(value) for key, value in copy.items()},
+        }
+
     @app.post("/api/drafts")
     def draft(body: dict, request: Request):
         return enrich(store.draft(body["pupilId"], body["assignmentId"]), request)
+
+    @app.post("/api/workspace")
+    def workspace(request: Request, response: Response):
+        d = store.workspace(request.cookies.get("writing_workspace"))
+        response.set_cookie(
+            "writing_workspace",
+            d["id"],
+            httponly=True,
+            samesite="strict",
+            secure=request.url.scheme == "https",
+            max_age=30 * 86400,
+        )
+        return enrich(d, request)
 
     @app.get("/api/drafts/{id}")
     def get(id: str, request: Request):
@@ -199,15 +249,22 @@ def create_app(path=None):
     def cancel(id: str, jobid: str):
         return store.cancel_job(id, jobid)
 
-    async def speak(text):
+    async def speak(text, lang=None):
         try:
             async with httpx.AsyncClient(timeout=95) as c:
-                r = await c.post(SPEECH + "/synthesize", json={"text": text})
+                r = await c.post(
+                    SPEECH + "/synthesize",
+                    json={
+                        "text": text,
+                        "language": lang or content_language(text, {"language": "en"}),
+                    },
+                )
             r.raise_for_status()
             return Response(r.content, media_type="audio/wav")
         except httpx.HTTPError as ex:
             raise HTTPException(
-                503, "पढ़ने की आवाज़ उपलब्ध नहीं है। फिर सुनें या स्क्रीन रीडर मोड चुनें।"
+                503,
+                "The voice is preparing or unavailable. Try Listen again, or use your screen reader.",
             ) from ex
 
     @app.get("/api/read/{id}/{segmentid}")
@@ -216,7 +273,9 @@ def create_app(path=None):
         segment = next((s for s in d["speech"] if s["id"] == segmentid), None)
         if not segment:
             raise HTTPException(409, "Segment changed; repeat read-back")
-        return await speak(segment["text"])
+        return await speak(
+            segment.get("spokenText", segment["text"]), segment.get("language")
+        )
 
     @app.get("/api/picker/read")
     async def read_picker(pupil: str | None = None, ids: str | None = None):
@@ -449,7 +508,7 @@ def create_app(path=None):
         for i, q in enumerate(snap["questions"], 1):
             answer = "\n".join(x["text"] for x in q["sentences"]) or "— उत्तर खाली —"
             sections.append(
-                f'<section><h2>{i}. {esc(q["text"])}</h2><p class="answer">{esc(answer)}</p></section>'
+                f'<section><h2 lang="{esc(snap.get("language", content_language(q["text"], {})))}">{i}. {esc(q["text"])}</h2><p class="answer" lang="{esc("hi-Latn" if any(x.get("pronunciation") for x in q["sentences"]) else content_language(answer, {}))}">{esc(answer)}</p></section>'
             )
         dt = (
             datetime.fromisoformat(s["createdAt"])
@@ -457,7 +516,9 @@ def create_app(path=None):
             .strftime("%d %b %Y, %I:%M %p IST")
         )
         return (
-            '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Submitted answer - Apni Kalam</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/print.css"><script type="module" src="/display-settings.js"></script><script src="/print.js" defer></script><main class="paper"><nav><a href="/teacher">Inbox</a> <button id="print">Print / PDF</button></nav><h1 lang="hi">'
+            '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Submitted answer - Apni Kalam</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/print.css"><script type="module" src="/display-settings.js"></script><script src="/print.js" defer></script><main class="paper"><nav><a href="/teacher">Inbox</a> <button id="print">Print / PDF</button></nav><h1 lang="'
+            + content_language(snap["assignment"]["title"], {})
+            + '">'
             + esc(snap["assignment"]["title"])
             + "</h1><p>"
             + esc(snap["pupil"]["name"])

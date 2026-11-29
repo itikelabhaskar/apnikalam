@@ -1,0 +1,42 @@
+{
+  "name": "Kokoro-82M v1.0 ONNX int8",
+  "license": "Apache-2.0",
+  "licenseUrl": "https://github.com/hexgrad/kokoro/blob/dfb907a02bba8152ca444717ca5d78747ccb4bec/LICENSE",
+  "modelCard": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/blob/1939ad2a8e416c0acfeecc08a694d14ef25f2231/README.md",
+  "voiceCatalog": "https://huggingface.co/hexgrad/Kokoro-82M/blob/c3327e9bac3dbe55779397bfa82de0f8806fb3bc/VOICES.md",
+  "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+  "model": {
+    "name": "model_quantized.onnx",
+    "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model_quantized.onnx?download=true",
+    "sha256": "fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478",
+    "bytes": 92361116
+  },
+  "config": {
+    "name": "config.json",
+    "url": "https://huggingface.co/hexgrad/Kokoro-82M/resolve/f3ff3571791e39611d31c381e3a41a3af07b4987/config.json",
+    "sha256": "5abb01e2403b072bf03d04fde160443e209d7a0dad49a423be15196b9b43c17f",
+    "bytes": 2351
+  },
+  "voices": {
+    "en": {
+      "id": "af_heart",
+      "phonemeLanguage": "en-us",
+      "artifact": {
+        "name": "af_heart.bin",
+        "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_heart.bin?download=true",
+        "sha256": "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b",
+        "bytes": 522240
+      }
+    },
+    "hi": {
+      "id": "hf_alpha",
+      "phonemeLanguage": "hi",
+      "artifact": {
+        "name": "hf_alpha.bin",
+        "url": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/hf_alpha.bin?download=true",
+        "sha256": "040be6a4425411cc01fda5fd06693c76bfa78572632852bc8cda9c99232ffb56",
+        "bytes": 522240
+      }
+    }
+  }
+}
