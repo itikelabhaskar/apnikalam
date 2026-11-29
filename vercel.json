@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "ignoreCommand": "exit 1",
+  "functions": {"app.py": {"maxDuration": 60}},
+  "regions": ["bom1"],
+  "git": {"deploymentEnabled": false}
+}

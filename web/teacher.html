@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#1e3a2f" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Teacher workspace - Apni Kalam</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/panels.css" />
+    <script type="module" src="/panels.js"></script>
+    <script type="module" src="/display-settings.js"></script>
+    <script type="module" src="/hosted-mode.js"></script>
+    <script type="module" src="/teacher.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#teacher-main">Skip to teacher workspace</a>
+    <header class="top">
+      <div class="top-inner">
+        <a class="brand" href="/" aria-label="Apni Kalam, student workspace"
+          ><span class="brand-mark" aria-hidden="true"
+            ><img src="/favicon.svg?v=2" alt="" /></span
+          >Apni <em>Kalam</em></a
+        >
+        <nav class="role-nav" aria-label="Choose workspace">
+          <a href="/">Student</a
+          ><a href="/teacher" aria-current="page">Teacher</a>
+        </nav>
+        <button
+          id="settings-toggle"
+          class="header-control"
+          aria-haspopup="dialog"
+          aria-controls="settings-panel"
+        >
+          Settings
+        </button>
+      </div>
+    </header>
+    <div class="context-strip">
+      Teacher workspace
+      <span>Exact answers, preserved at the moment of submission.</span>
+    </div>
+    <main id="teacher-main">
+      <dialog
+        id="settings-panel"
+        class="settings-panel"
+        aria-labelledby="settings-title"
+      >
+        <div class="panel-heading">
+          <h2 id="settings-title" tabindex="-1" autofocus>Settings</h2>
+          <button
+            id="settings-close"
+            class="close-control"
+            aria-label="Close settings"
+          >
+            ×
+          </button>
+        </div>
+        <div class="settings-content">
+          <h3>Display &amp; accessibility</h3>
+          <div id="display-settings-host"></div>
+        </div>
+      </dialog>
+      <div class="teacher-intro">
+        <p class="eyebrow">Your classroom</p>
+        <h1>A place for their own words.</h1>
+        <p>
+          Set a question and its exact word list. When a student submits, open
+          the approved copy as a permanent, printable receipt.
+        </p>
+      </div>
+      <p id="message" role="status">Loading classroom…</p>
+      <section id="desk" hidden>
+        <div class="row">
+          <button id="refresh" disabled>Refresh inbox</button
+          ><a class="button-link" href="/api/teacher/gradebook.csv" download
+            >Export class records (CSV)</a
+          >
+        </div>
+        <div class="teacher-grid">
+          <section class="card wide">
+            <p class="eyebrow">Student work</p>
+            <h2>Approved answers</h2>
+            <p class="fine">
+              Every receipt is the exact copy approved when it was sent. Later
+              edits never change an earlier receipt.
+            </p>
+            <div id="inbox"></div>
+          </section>
+          <section class="card assignment-card">
+            <p class="eyebrow">Make room for an answer</p>
+            <h2>Set an assignment</h2>
+            <form id="assignment-form">
+              <label
+                >New assignment or existing version<select id="family">
+                  <option value="">New assignment</option>
+                </select></label
+              ><label
+                >Assignment title<input
+                  id="title"
+                  required
+                  maxlength="120"
+                  placeholder="For example: How plants make food" /></label
+              ><label
+                >Subject<input id="subject" required maxlength="80"
+              /></label>
+              <h3>Assign to students</h3>
+              <div id="pupils"></div>
+              <div id="questions"></div>
+              <button type="button" id="add-question">Add a question</button>
+              <p class="fine">
+                One exact glossary spelling per line. An optional spoken label
+                follows |, for example DNA | capital D N A. Existing drafts keep
+                their original questions and word lists.
+              </p>
+              <button class="primary">Save new version</button>
+            </form>
+          </section>
+          <section class="card roster-card">
+            <h2>Add a student</h2>
+            <form id="pupil-form">
+              <label
+                >Student name<input
+                  id="pupil-name"
+                  required
+                  maxlength="80" /></label
+              ><label
+                >Class<input id="pupil-class" required maxlength="20" /></label
+              ><button>Save student</button>
+            </form>
+            <h2>Assignment versions</h2>
+            <div id="assignments"></div>
+          </section>
+        </div>
+      </section>
+      <footer>
+        <span class="footer-brand">Apni <em>Kalam</em></span
+        ><span>Your voice. Your words. Your decision.</span
+        ><small>Local classroom prototype &middot; Megalodon</small>
+      </footer>
+    </main>
+  </body>
+</html>

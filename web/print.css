@@ -1,0 +1,52 @@
+@page {
+  size: A4;
+  margin: 20mm;
+}
+@media print {
+  :root {
+    background: white;
+  }
+  body {
+    background: white;
+    color: black;
+    font-size: 12pt;
+  }
+  .paper {
+    margin: 0;
+    padding: 0;
+    max-width: none;
+  }
+  .paper nav {
+    display: none;
+  }
+  #teacher-note-form,
+  #teacher-note-status {
+    display: none;
+  }
+  .display-settings {
+    display: none;
+  }
+  :root[data-text-size] {
+    font-size: 12pt;
+  }
+  .paper h1 {
+    font-size: 20pt;
+  }
+  .paper h2 {
+    font-size: 13pt;
+  }
+  section {
+    break-inside: avoid;
+  }
+  .answer {
+    font-size: 13pt;
+    white-space: pre-wrap;
+    line-height: 1.9;
+  }
+  footer {
+    font-size: 9pt;
+  }
+  a {
+    color: black;
+  }
+}

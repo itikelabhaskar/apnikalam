@@ -1,0 +1,54 @@
+{
+  "pupils": [
+    { "id": "p1", "name": "आशा", "class": "9" },
+    { "id": "p2", "name": "रवि", "class": "10" }
+  ],
+  "assignments": [
+    {
+      "id": "a1-v1",
+      "family": "a1",
+      "version": 1,
+      "title": "हमारे आसपास का विज्ञान",
+      "subject": "विज्ञान",
+      "pupils": ["p1", "p2"],
+      "questions": [
+        {
+          "text": "आज विज्ञान की कक्षा में आपने क्या देखा? अपने शब्दों में लिखिए।",
+          "glossary": [
+            {
+              "literal": "photosynthesis",
+              "label": "अंग्रेज़ी छोटे अक्षर photosynthesis"
+            },
+            { "literal": "DNA", "label": "अंग्रेज़ी बड़े अक्षर D N A" },
+            { "literal": "नदी", "label": "नदी : न द बड़ी ई की मात्रा" },
+            {
+              "literal": "नदियाँ",
+              "label": "नदियाँ : न द छोटी इ य आ चन्द्रबिन्दु"
+            }
+          ]
+        },
+        {
+          "text": "अपने आसपास पानी का एक उपयोग बताइए।",
+          "glossary": [{ "literal": "H₂O", "label": "अंग्रेज़ी H नीचे दो O" }]
+        }
+      ]
+    },
+    {
+      "id": "a2-v1",
+      "family": "a2",
+      "version": 1,
+      "title": "मेरे गाँव की बात",
+      "subject": "हिन्दी",
+      "pupils": ["p1", "p2"],
+      "questions": [
+        {
+          "text": "अपने गाँव या मोहल्ले की एक याद लिखिए।",
+          "glossary": [
+            { "literal": "आँगन", "label": "आ चन्द्रबिन्दु ग न" },
+            { "literal": "विद्यालय", "label": "विद्यालय" }
+          ]
+        }
+      ]
+    }
+  ]
+}
