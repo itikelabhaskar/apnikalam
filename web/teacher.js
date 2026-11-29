@@ -1,7 +1,6 @@
 const $ = (id) => document.getElementById(id);
 let classroom;
 let savingAssignment = false;
-let sessionEpoch = 0;
 let loadSerial = 0;
 function el(tag, text) {
   const n = document.createElement(tag);
@@ -54,9 +53,8 @@ function question(q = { text: "", glossary: [] }) {
   $("questions").append(box);
 }
 async function load() {
-  const session = sessionEpoch,
-    serial = ++loadSerial;
-  const current = () => session === sessionEpoch && serial === loadSerial;
+  const serial = ++loadSerial;
+  const current = () => serial === loadSerial;
   let updated, submissions;
   try {
     updated = await api("/api/teacher/classroom");
@@ -75,7 +73,6 @@ async function load() {
     ]),
   );
   classroom = updated;
-  $("login").hidden = true;
   $("desk").hidden = false;
   $("inbox").replaceChildren();
   if (!submissions.length)
@@ -150,21 +147,6 @@ async function load() {
   $("family").value = source;
   if (!$("questions").children.length) question();
 }
-$("login-form").onsubmit = run(async () => {
-  await api("/api/teacher/login", { password: $("password").value });
-  $("password").value = "";
-  await load();
-});
-$("logout").onclick = run(async () => {
-  const session = ++sessionEpoch;
-  ++loadSerial;
-  await api("/api/teacher/logout", {});
-  if (session !== sessionEpoch) return;
-  $("desk").hidden = true;
-  $("login").hidden = false;
-  $("inbox").replaceChildren();
-  $("password").focus();
-});
 $("refresh").onclick = run(load);
 $("add-question").onclick = () => question();
 $("family").onchange = () => {
@@ -233,15 +215,8 @@ $("pupil-form").onsubmit = run(async () => {
   $("message").textContent = "Student added.";
   await load();
 });
-$("login-form").querySelector("button").disabled = false;
+$("refresh").disabled = false;
 run(async () => {
-  const c = await api("/api/classroom");
-  $("demo").textContent = c.demoPassword
-    ? "Fictional demo classroom password: " + c.demoPassword
-    : "Enter your school's teacher password.";
-  try {
-    await load();
-  } catch (e) {
-    if (!e.message.includes("लॉगिन")) throw e;
-  }
+  await load();
+  $("message").textContent = "";
 })();

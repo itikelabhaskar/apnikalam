@@ -33,7 +33,7 @@ Coverage includes direct anonymous entry, language-bound recordings, English and
 Hindi commands, Roman phonetic proposals, exact Hindi/Latin repair, delayed/stale responses, approval
 replay, offline retained audio, keyboard focus, assignment versions, immutable
 teacher receipts, persistent display controls, receipt-bound notes and retry IDs,
-large-text narrow reflow, and authenticated formula-safe exports.
+large-text narrow reflow, direct teacher access and formula-safe exports.
 
 Human checks still needed: fresh English/Hindi/code-mixed speech, actual command accuracy,
 read-back comprehension and echo, physical handset/TalkBack, and pupil/teacher task

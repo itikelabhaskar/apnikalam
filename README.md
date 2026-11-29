@@ -36,12 +36,13 @@ internet; warmed-up local inference does not call an external transcription API.
    or phrase. Choose the teacher's exact spelling, spell by letter, or type a
    literal replacement. Review the proposed change before approving it.
 4. Select **Review assignment**, check every answer including blanks, then confirm.
-5. Open **Teacher**, sign in with the visible fictional-demo password `demo-kalam`,
-   and open the matching receipt. Its answer and hash stay frozen after later edits.
+5. Open **Teacher** directly and open the matching receipt. No password or sign-in
+   is required. Its answer and hash stay frozen after later edits.
 
 **Language & accessibility** contains text size, high contrast, voice preview
 and screen-reader controls. Display preferences persist across student, teacher and receipt
-screens. **Use screen reader** mutes app narration; deliberately choose
+screens. **Use screen reader** mutes automatic app narration; explicit Listen,
+Read again, spelling and voice-help actions still play on request. Deliberately choose
 **I've read it - enable reply** after reading. This action cannot detect whether
 assistive technology finished speaking. **Esc** stops playback/capture and never
 approves a change. **Alt + M** starts/finishes recording. Real handset and TalkBack
@@ -58,7 +59,7 @@ there is no automatic Google account connection or grading service.
 `.env.example` documents optional settings. The app starts without copying it.
 `APNI_ASR_PROFILE=small` selects the lighter pinned comparison profile; `turbo` is
 the current default. `APNI_PORT` changes the published port and `APNI_BIND` can
-restrict it to loopback. Set `APNI_TEACHER_PASSWORD` for a non-demo classroom.
+restrict it to loopback. The teacher desk is open in this trusted local prototype.
 
 The browser microphone requires `localhost` or trusted HTTPS. A plain HTTP LAN
 address is not a secure microphone origin. A public deployment is not bundled.

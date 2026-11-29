@@ -45,16 +45,16 @@ def test_help_shortcut_does_not_steal_typing_or_confirm(review_page):
     assert not page.locator(".header-help").evaluate("el => el.open")
 
 
-def test_teacher_signin_waits_for_controller(review_page):
+def test_teacher_refresh_waits_for_controller(review_page):
     page, url, _, _, _ = review_page
     held = []
     page.route("**/teacher.js", lambda route: held.append(route))
     page.goto(url + "/teacher", wait_until="commit")
-    expect(page.locator("#login-form button")).to_be_disabled()
-    page.wait_for_function("() => document.querySelector('#password') !== null")
+    expect(page.locator("#refresh")).to_be_disabled()
     assert held
     held[0].continue_()
-    expect(page.locator("#login-form button")).to_be_enabled()
+    expect(page.locator("#desk")).to_be_visible()
+    expect(page.locator("#refresh")).to_be_enabled()
 
 
 def test_display_preferences_persist_and_fit_mobile(review_page):
@@ -96,8 +96,6 @@ def test_separate_teacher_note_reaches_student_without_changing_receipt(review_p
     enter(page)
     expect(page.locator("#receipt")).to_be_visible()
     page.get_by_role("link", name="Open teacher inbox", exact=True).click()
-    page.get_by_label("Teacher password").fill("demo-kalam")
-    page.get_by_role("button", name="Sign in", exact=True).click()
     page.locator("#inbox a").first.click()
     page.locator("#teacher-note-text").fill(
         "Please add your own example. <b>literal</b>"
@@ -184,7 +182,5 @@ def test_exact_range_repair_requires_review_and_reaches_teacher(review_page):
     page.locator("#yes").click()
     expect(page.locator("#receipt")).to_contain_text("AK-")
     page.get_by_role("link", name="Open teacher inbox", exact=True).click()
-    page.get_by_label("Teacher password").fill("demo-kalam")
-    page.get_by_role("button", name="Sign in", exact=True).click()
     page.locator("#inbox a").first.click()
     expect(page.locator(".answer").first).to_have_text(corrected)

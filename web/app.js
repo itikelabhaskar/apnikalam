@@ -525,6 +525,12 @@ function focusAfterTurn(origin, action) {
   (next || origin).focus();
 }
 async function act(action, extra = {}, present = true) {
+  const explicitPlayback = [
+    "read_question",
+    "repeat",
+    "help",
+    "inspect",
+  ].includes(action);
   const stoppedAtStart = stopSerial;
   if (ownershipBlocked || busy || offline)
     throw new Error("Wait for the current action, or reconnect.");
@@ -540,7 +546,7 @@ async function act(action, extra = {}, present = true) {
     throw new Error(
       "A change is waiting for its acknowledgement. Choose Reconnect.",
     );
-  if (present && !sr()) audio.unlock();
+  if (present && (!sr() || explicitPlayback)) audio.unlock();
   audio.stop();
   playEpoch++;
   pausedPlayback = null;
@@ -612,11 +618,20 @@ async function act(action, extra = {}, present = true) {
     await act("reprompt", { reason: refusal }, present);
     return null;
   }
-  if (present) await presentState(0, action !== "read_question");
+  if (present)
+    await presentState(
+      0,
+      action !== "read_question" && !sr(),
+      explicitPlayback,
+    );
   return draft;
 }
-async function presentState(fromSegment = 0, allowCapture = true) {
-  if (!draft || sr()) return;
+async function presentState(
+  fromSegment = 0,
+  allowCapture = true,
+  explicitlyRequested = false,
+) {
+  if (!draft || (sr() && !explicitlyRequested)) return;
   const stoppedAtStart = stopSerial;
   const epoch = ++playEpoch;
   segmentIndex = fromSegment;
@@ -1348,8 +1363,8 @@ function setup() {
     playNote: async (note, draftId) => {
       if (sr()) {
         $("announcement").textContent = note.text;
-        return;
       }
+      audio.unlock();
       captureEpoch++;
       playEpoch++;
       audio.stop();

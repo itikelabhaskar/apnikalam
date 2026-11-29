@@ -148,28 +148,32 @@ def test_recovered_reply_cancels_without_waiting_for_recognizer(review_page):
 
 
 @pytest.mark.browser
-def test_teacher_late_refresh_cannot_reopen_logged_out_desk(review_page):
-    pupil, url, _, _, _ = review_page
+def test_teacher_late_refresh_cannot_replace_newer_inbox(review_page):
+    from test_turns import approve, done, turn
+
+    pupil, url, store, _, _ = review_page
     page = pupil.context.new_page()
     page.goto(url + "/teacher")
-    page.locator("#password").fill("demo-kalam")
-    page.locator("#login-form button").click()
     expect(page.locator("#desk")).to_be_visible()
     held = hold(page, "**/api/teacher/submissions", "GET")
     page.locator("#refresh").click()
     page.wait_for_timeout(200)
     assert len(held) == 1
     response = held[0].fetch()
-    assert response.status == 200
-    page.locator("#logout").click()
-    expect(page.locator("#login")).to_be_visible()
-    check = page.request.get(url + "/api/teacher/submissions")
-    assert check.status == 401
+    d = approve(
+        store,
+        turn(store, store.draft("p1", "a1-v1"), "text", text="New approved copy."),
+    )
+    d = done(store, turn(store, d, "submit"))
+    p = d["proposal"]
+    d = turn(
+        store, d, "confirm", proposalId=p["id"], replyNonce=p["replyNonce"], yes=True
+    )
+    page.locator("#refresh").click()
+    expect(page.locator("#inbox")).to_contain_text(d["receipt"]["receipt"])
     held[0].fulfill(response=response)
     page.wait_for_timeout(200)
-    expect(page.locator("#desk")).to_be_hidden()
-    expect(page.locator("#login")).to_be_visible()
-    expect(page.locator("#password")).to_be_focused()
+    expect(page.locator("#inbox")).to_contain_text(d["receipt"]["receipt"])
 
 
 def test_latest_roster_controls_new_drafts_but_retains_started_work(tmp_path):

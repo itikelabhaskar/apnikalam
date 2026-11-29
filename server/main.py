@@ -3,13 +3,9 @@ import csv
 import io
 import json
 from datetime import datetime
-import hashlib
-import hmac
 import html
 import os
 from pathlib import Path
-import secrets
-import time
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 import httpx
@@ -31,17 +27,6 @@ def create_app(path=None):
     app.state.store = store
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="speech-job")
     store.interrupt_jobs()
-    password = os.environ.get("APNI_TEACHER_PASSWORD") or "demo-kalam"
-
-    def teacher(request):
-        token = request.cookies.get("teacher", "")
-        key = hashlib.sha256(token.encode()).hexdigest()
-        with store.connection() as c:
-            r = c.execute(
-                "SELECT expires FROM sessions WHERE token=?", (key,)
-            ).fetchone()
-            if not r or r["expires"] < time.time():
-                raise HTTPException(401, "टीचर लॉगिन करें")
 
     def enrich(d, request):
         t = target(d)
@@ -176,9 +161,6 @@ def create_app(path=None):
                 ]
                 for k, vs in ALPHABETS.items()
             },
-            "demoPassword": None
-            if os.environ.get("APNI_TEACHER_PASSWORD")
-            else "demo-kalam",
         }
 
     @app.get("/api/languages")
@@ -329,61 +311,20 @@ def create_app(path=None):
         except httpx.HTTPError as ex:
             raise HTTPException(503, "बोला नंबर समझ नहीं आया। फिर बोलें या नंबर चुनें।") from ex
 
-    @app.post("/api/teacher/login")
-    def login(body: dict, request: Request, response: Response):
-        if not hmac.compare_digest(
-            str(body.get("password", "")).encode("utf8"), password.encode("utf8")
-        ):
-            raise HTTPException(401, "पासवर्ड सही नहीं है")
-        token = secrets.token_urlsafe(32)
-        with store.transaction() as c:
-            c.execute("DELETE FROM sessions WHERE expires<?", (time.time(),))
-            c.execute(
-                "INSERT INTO sessions VALUES (?,?)",
-                (hashlib.sha256(token.encode()).hexdigest(), time.time() + 12 * 3600),
-            )
-        response.set_cookie(
-            "teacher",
-            token,
-            httponly=True,
-            samesite="strict",
-            secure=request.url.scheme == "https",
-            max_age=43200,
-        )
-        return {"ok": True}
-
-    @app.post("/api/teacher/logout")
-    def logout(request: Request, response: Response):
-        with store.transaction() as c:
-            c.execute(
-                "DELETE FROM sessions WHERE token=?",
-                (
-                    hashlib.sha256(
-                        request.cookies.get("teacher", "").encode()
-                    ).hexdigest(),
-                ),
-            )
-        response.delete_cookie("teacher")
-        return {"ok": True}
-
     @app.get("/api/teacher/classroom")
     def teacher_classroom(request: Request):
-        teacher(request)
         return store.classroom()
 
     @app.get("/api/teacher/submissions")
     def inbox(request: Request):
-        teacher(request)
         return store.submissions()
 
     @app.get("/api/teacher/submissions/{id}/notes")
     def receipt_notes(id: str, request: Request):
-        teacher(request)
         return store.receipt_notes(id)
 
     @app.post("/api/teacher/submissions/{id}/notes")
     def add_receipt_note(id: str, body: dict, request: Request):
-        teacher(request)
         text, event_id = body.get("text"), body.get("eventId")
         if (
             not isinstance(text, str)
@@ -420,7 +361,6 @@ def create_app(path=None):
 
     @app.get("/api/teacher/gradebook.csv")
     def gradebook(request: Request):
-        teacher(request)
         output = io.StringIO(newline="")
         writer = csv.writer(output)
         writer.writerow(
@@ -477,27 +417,22 @@ def create_app(path=None):
 
     @app.get("/api/teacher/assignments")
     def assignments(request: Request):
-        teacher(request)
         return store.classroom()["assignments"]
 
     @app.get("/api/teacher/pupils")
     def pupils(request: Request):
-        teacher(request)
         return store.classroom()["pupils"]
 
     @app.post("/api/teacher/pupils")
     def new_pupil(body: dict, request: Request):
-        teacher(request)
         return store.pupil(body)
 
     @app.post("/api/teacher/assignments")
     def new_assignment(body: dict, request: Request):
-        teacher(request)
         return store.assignment(body)
 
     @app.get("/teacher/print/{id}", response_class=HTMLResponse)
     def print_answer(id: str, request: Request):
-        teacher(request)
         s = store.submission(id)
         snap = s["snapshot"]
 

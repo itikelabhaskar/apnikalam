@@ -42,7 +42,7 @@ Say **Kalam, review assignment** or choose **Review assignment**. Hear the compl
 question and answer. Confirm to send this copy to the teacher. The receipt preserves
 the exact approved words; later edits do not change it.
 
-Open **Teacher**, sign in with the local practice password `demo-kalam`, and open
+Open **Teacher** directly, without a password, and open
 the matching receipt number. Print it or save a PDF. Separate teacher notes can be
 read or heard by the learner; notes never change the frozen answer. CSV exports
 class records for manual use in a spreadsheet.
@@ -61,7 +61,8 @@ switching. Roman Hindi is a phonetic proposal with editable spelling; check its
 letters before approval. Hindi commands use **कलम**, for example **कलम, शब्द चुनो**
 and **कलम, जमा करो**.
 
-Increase text size or use high contrast. **Use screen reader** mutes the app voice.
+Increase text size or use high contrast. **Use screen reader** mutes automatic app
+narration. Explicit Listen, Read again, spelling and voice-help requests still play.
 Read the proposal using your assistive technology, then choose **I've read it –
 enable reply**. This is a deliberate action, not detection of screen-reader
 completion. **Tab**, **Enter**, **Alt + M** and **Esc** operate the flow by keyboard.

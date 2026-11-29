@@ -37,29 +37,10 @@
           the approved copy as a permanent, printable receipt.
         </p>
       </div>
-      <p id="message" role="status"></p>
-      <section id="login" class="card">
-        <p class="eyebrow">Teacher access</p>
-        <h2>Open your classroom</h2>
-        <p id="demo"></p>
-        <form id="login-form">
-          <label
-            >Teacher password<input
-              id="password"
-              type="password"
-              autocomplete="current-password"
-              required
-              aria-label="Teacher password" /></label
-          ><button class="primary" disabled>Sign in</button>
-        </form>
-        <p class="fine">
-          The student workspace remains available without signing in.
-        </p>
-      </section>
+      <p id="message" role="status">Loading classroom…</p>
       <section id="desk" hidden>
         <div class="row">
-          <button id="refresh">Refresh inbox</button
-          ><button id="logout">Sign out</button
+          <button id="refresh" disabled>Refresh inbox</button
           ><a class="button-link" href="/api/teacher/gradebook.csv" download
             >Export class records (CSV)</a
           >

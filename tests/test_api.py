@@ -33,18 +33,11 @@ def test_capture_purpose_is_issued_by_authoritative_server(tmp_path):
     assert d["capturePurpose"] == "confirmation"
 
 
-def test_teacher_auth_versions_receipt_and_escaped_print(tmp_path):
+def test_teacher_versions_receipt_and_escaped_print(tmp_path):
     app = create_app(tmp_path / "db")
     c = TestClient(app)
     assert c.get("/").status_code == 200
-    assert c.get("/api/teacher/submissions").status_code == 401
-    assert (
-        c.post("/api/teacher/login", json={"password": "demo-kalam"}).status_code == 200
-    )
-    assert (
-        "Secure"
-        not in c.cookies.jar._cookies["testserver.local"]["/"]["teacher"].__str__()
-    )
+    assert c.get("/api/teacher/submissions").status_code == 200
     assert (
         c.post(
             "/api/teacher/pupils",
@@ -73,19 +66,11 @@ def test_teacher_auth_versions_receipt_and_escaped_print(tmp_path):
     html = c.get("/teacher/print/" + r["id"]).text
     assert "&lt;script&gt;" in html and "<script>alert(1)</script>" not in html
     assert "मेरी बात" in html and r["sha256"] in html
-    assert c.post("/api/teacher/logout").status_code == 200
-    assert c.get("/teacher/print/" + r["id"]).status_code == 401
+    assert c.get("/teacher/print/" + r["id"]).status_code == 200
 
 
-def test_custom_unicode_password_is_hidden_and_https_cookie_secure(
-    tmp_path, monkeypatch
-):
-    monkeypatch.setenv("APNI_TEACHER_PASSWORD", "कक्षा-सुरक्षित-123")
+def test_teacher_local_desk_sets_no_login_cookie(tmp_path):
     c = TestClient(create_app(tmp_path / "db"), base_url="https://testserver")
-    assert c.get("/api/classroom").json()["demoPassword"] is None
-    response = c.post("/api/teacher/login", json={"password": "कक्षा-सुरक्षित-123"})
-    assert response.status_code == 200
-    assert (
-        "Secure" in response.headers["set-cookie"]
-        and "HttpOnly" in response.headers["set-cookie"]
-    )
+    assert c.get("/api/teacher/classroom").status_code == 200
+    assert not list(c.cookies)
+    assert "demoPassword" not in c.get("/api/classroom").json()

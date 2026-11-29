@@ -17,7 +17,6 @@ services:
     environment:
       APNI_DB: /data/classroom.db
       SPEECH_URL: http://speech:8001
-      APNI_TEACHER_PASSWORD: ${APNI_TEACHER_PASSWORD:-}
     volumes: ["classroom:/data"]
     restart: unless-stopped
     healthcheck:

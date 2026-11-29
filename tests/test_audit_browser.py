@@ -160,8 +160,6 @@ def test_focus_follows_pickers_and_disappearing_approval_controls(review_page):
 def test_teacher_refresh_preserves_in_progress_version_and_roster(review_page):
     page, url, store, _, _ = review_page
     page.goto(url + "/teacher")
-    page.locator("#password").fill("demo-kalam")
-    page.locator("#login-form button").click()
     page.locator("#family").select_option("a1-v1")
     page.locator("#title").fill("संशोधित विज्ञान")
     page.locator('#pupils input[value="p2"]').uncheck()

@@ -32,8 +32,7 @@ def test_teacher_notes_are_separate_idempotent_and_visible_to_correct_draft(tmp_
     route = "/api/teacher/submissions/" + receipt["id"] + "/notes"
     body = {"eventId": "note-1", "text": "अपना उदाहरण भी लिखिए। <b>अपने शब्दों में</b>"}
     before = store.submission(receipt["id"])
-    assert client.post(route, json=body).status_code == 401
-    client.post("/api/teacher/login", json={"password": "demo-kalam"})
+    assert client.get(route).status_code == 200
     first = client.post(route, json=body)
     assert first.status_code == 200, first.text
     assert first.json()["text"] == body["text"]
@@ -41,8 +40,7 @@ def test_teacher_notes_are_separate_idempotent_and_visible_to_correct_draft(tmp_
     assert client.post(route, json={**body, "text": "changed"}).status_code == 409
     assert len(client.get(route).json()) == 1
     assert store.submission(receipt["id"]) == before
-    client.post("/api/teacher/logout")
-    assert client.get(route).status_code == 401
+    assert client.get(route).status_code == 200
     notes = client.get("/api/drafts/" + draft + "/feedback").json()
     assert (
         notes["receipt"] == receipt["receipt"]
@@ -54,7 +52,6 @@ def test_teacher_notes_are_separate_idempotent_and_visible_to_correct_draft(tmp_
 
 def test_empty_long_notes_rejected_and_persisted_notes_survive_reopen(tmp_path):
     client, store, draft, receipt = delivered(tmp_path)
-    client.post("/api/teacher/login", json={"password": "demo-kalam"})
     route = "/api/teacher/submissions/" + receipt["id"] + "/notes"
     for text in ["", "  ", "x" * 501]:
         assert (
@@ -71,13 +68,12 @@ def test_empty_long_notes_rejected_and_persisted_notes_survive_reopen(tmp_path):
     assert store.submission(receipt["id"])["sha256"] == receipt["sha256"]
 
 
-def test_gradebook_export_is_authenticated_frozen_and_sheet_safe(tmp_path):
+def test_gradebook_export_is_direct_frozen_and_sheet_safe(tmp_path):
     client, store, _, receipt = delivered(
         tmp_path, '=HYPERLINK("https://example.invalid")\nमेरी बात'
     )
     url = "/api/teacher/gradebook.csv"
-    assert client.get(url).status_code == 401
-    client.post("/api/teacher/login", json={"password": "demo-kalam"})
+    assert client.get(url).status_code == 200
     response = client.get(url)
     assert response.status_code == 200
     assert "attachment" in response.headers["content-disposition"]

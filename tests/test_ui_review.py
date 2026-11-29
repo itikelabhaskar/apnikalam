@@ -30,8 +30,6 @@ def receipt(store):
 
 def teacher_receipt(page, url):
     page.goto(url + "/teacher")
-    page.locator("#password").fill("demo-kalam")
-    page.locator("#login-form button").click()
     page.locator("#inbox a").first.click()
 
 

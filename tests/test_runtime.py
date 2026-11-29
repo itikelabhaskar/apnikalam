@@ -84,7 +84,6 @@ def test_synthetic_english_microphone_to_exact_teacher_receipt(tmp_path):
         d = page.evaluate(
             "async()=> (await (await import('/storage.js')).read()).state"
         )
-        page.request.post(base + "/api/teacher/login", data={"password": "demo-kalam"})
         receipt = page.request.get(base + "/api/teacher/submissions").json()
         row = next(r for r in receipt if r["draftId"] == d["id"])
         assert row["snapshot"]["questions"][0]["sentences"][0]["text"] == proposed

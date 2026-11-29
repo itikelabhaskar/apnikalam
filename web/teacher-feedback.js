@@ -56,7 +56,7 @@ async function request(options) {
   if (!response.ok)
     throw new Error(
       result.detail ||
-        "Teacher notes are unavailable. Sign in again if needed.",
+        "Teacher notes are unavailable. Retry when the local service is ready.",
     );
   return result;
 }

@@ -32,7 +32,8 @@ outer trimming are applied at ingestion; internal text, script and mistakes rema
 literal. Inspection exposes letters, signs, spaces and case rather than rewriting
 the student's answer.
 
-Teacher sessions protect authoring, notes and exports. Feedback is appended in a
+The teacher desk, authoring, notes and exports open directly in the local prototype;
+there is no password or login session. Same-origin write checks remain. Feedback is appended in a
 separate table and is scoped to a delivered receipt. Students select a receipt
 belonging to their draft. Note playback cannot interrupt a live or starting capture.
 An unacknowledged teacher note retains its operation ID across same-tab reloads.

@@ -1,5 +1,23 @@
 # Version 0.3
 
+## 0.3.1
+
+Explicit Listen, Read again, spelling and voice-help actions play on request even
+when screen-reader mode is enabled. The setting continues to mute automatic
+narration, and explicit playback never starts a microphone in that mode.
+Previously, a saved screen-reader preference could make Listen silently do nothing.
+
+The Teacher workspace, receipts, feedback and CSV export open directly without a
+password. Same-origin write checks remain; this is a trusted local prototype.
+
+The installed Brave browser was exercised with a separate test profile: the
+previous screen-reader path produced no audio source, while the corrected path
+started a nonzero4.2-second neural clip and retained the narration preference.
+This validates browser playback, not a claim that a person's physical audio output
+was heard by the test runner.
+
+## 0.3.0
+
 Writing opens directly on a question, without a name or assignment chooser.
 English, Hindi and Roman Hindi settings control new recognition and guidance.
 Approved text stays literal. Roman Hindi conversion is a reviewed phonetic

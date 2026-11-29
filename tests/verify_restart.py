@@ -45,7 +45,6 @@ for attempt in range(30):
     time.sleep(1)
 else:
     raise RuntimeError("Local web/speech did not become ready")
-request("/api/teacher/login", {"password": "demo-kalam"})
 inbox = json.loads(request("/api/teacher/submissions"))
 assert inbox, "A fictional approved receipt is required first"
 if mode == "save":
