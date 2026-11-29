@@ -21,6 +21,7 @@ from .turns import (
     fresh,
     CAPTURE_PURPOSES,
     reprompt,
+    readback_enabled,
 )
 from .words import normal
 from .language import guide, language, recognised_text
@@ -244,7 +245,7 @@ class Store:
             d = self._get(c, id)
             self._version(d, e)
             action = e
-            if e["action"] == "language":
+            if e["action"] in ["language", "readback_setting"]:
                 active = [
                     json.loads(row["data"])
                     for row in c.execute(
@@ -252,7 +253,7 @@ class Store:
                     )
                 ]
                 if any(
-                    j["status"] in ["queued", "running", "ready"]
+                    j["status"] in ["queued", "running", "ready", "interrupted"]
                     and not j.get("applied")
                     for j in active
                 ):
@@ -292,6 +293,17 @@ class Store:
                         "raw": j["raw"],
                         "provenance": "recovered recognition",
                     }
+                    from .words import command, command_like, dictation_literal
+
+                    if command(j["text"], bare=True) or command_like(j["text"]):
+                        action = {
+                            "action": "reprompt",
+                            "reason": "A retained recording sounded like a command. Say it again in the current turn. Your draft was not changed.",
+                        }
+                    elif dictation_literal(j["text"]) is not None:
+                        literal = dictation_literal(j["text"])
+                        action["text"] = recognised_text(d, literal)
+                        action["raw"] = literal
                 else:
                     try:
                         action = interpret(d, j["text"], j["purpose"])
@@ -573,6 +585,7 @@ class Store:
     def audio_matches(self, j, d):
         if (
             j["contentRevision"] != d["contentRevision"]
+            or ("readbackEnabled" in j and j["readbackEnabled"] != readback_enabled(d))
             or j.get("language", "hi") != language(d)
             or j["target"] != self.audio_target(d)
             or j["question"] != d["question"]
@@ -653,6 +666,7 @@ class Store:
                 "target": self.audio_target(d),
                 "question": d["question"],
                 "proposalId": (d.get("proposal") or {}).get("id"),
+                "readbackEnabled": readback_enabled(d),
                 "language": language(d),
                 "applied": False,
                 "metrics": metrics,

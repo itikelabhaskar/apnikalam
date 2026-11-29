@@ -8,13 +8,16 @@ while model setup runs in the background.
 
 The browser captures mono PCM through an AudioWorklet and retains a bounded
 unacknowledged operation/recording for recovery. The server issues the capture
-purpose and nonce. Recognition results are proposals, not saved answers.
+purpose and nonce. With answer read-back off, current dictation enters the editable
+draft immediately. It never sends a teacher copy. With read-back on, a transcript
+stays pending until a fresh bound approval. Recovered dictation always stays pending;
+retained recordings never execute commands or approvals.
 
 Direct entry creates or reopens an anonymous, cookie-bound practice workspace.
 There is no name or assignment picker. Language (`en`, `hi`, `hi-Latn`) is part of
 the recording's authoritative binding. Changing it refreshes the turn nonce and
 cannot cross an active recording or pending proposal. Roman Hindi conversion runs
-after command parsing, retains the raw transcript, and creates a pending proposal.
+after command parsing and retains the raw transcript alongside its editable text.
 Typed text, teacher word-list spellings and approved sentences stay literal.
 
 Passive tabs never acquire an existing workspace. An explicit continue/recover
@@ -22,10 +25,21 @@ action claims its durable outbox and broadcasts the takeover to stop another
 tab's live capture. A reviewed copy includes its presented question and language;
 changing these advances the copy revision without rewriting approved sentences.
 
-Read-back completion arms a fresh reply nonce. Only an explicit bound approval can
-save the proposed content. A full-assignment review freezes canonical JSON and its
+Complete supported bare commands and bounded Kalam variants are parsed before
+answer text. The observed `column` wake mishearing is accepted only with a complete
+known command; unknown strong-wake phrases are reprompted. Ordinary text remains
+literal. Next question advances, or opens review at the end of the assignment.
+
+Optional read-back completion arms a fresh reply nonce. Without read-back, a review
+or repair proposal supplies its fresh reply nonce immediately. A full-assignment
+review freezes canonical JSON and its
 SHA-256; the teacher receipt and print page read that snapshot. Later edits produce
 new revisions, leaving old receipts unchanged.
+
+Native Help popovers and Settings dialogs own their dismissal and focus. These
+presentation actions do not change draft ownership, discard audio or delete data.
+Sentence removal is an explicit, undoable content operation. A stopped voice session
+cannot reopen capture merely because a separate playback finishes.
 
 Word/range replacement uses server token numbers and Unicode offsets. NFC and
 outer trimming are applied at ingestion; internal text, script and mistakes remain

@@ -59,8 +59,13 @@
     },
     {
       "action": "submit",
-      "label": "जमा करो",
-      "aliases": ["जमा करो", "jama karo"]
+      "label": "समीक्षा करो",
+      "aliases": ["समीक्षा करो", "samiksha karo", "sameeksha karo"]
+    },
+    {
+      "action": "send",
+      "label": "टीचर को भेजो",
+      "aliases": ["टीचर को भेजो", "teacher ko bhejo", "जमा करो", "jama karo"]
     },
     {
       "action": "repeat",

@@ -29,6 +29,13 @@ browser capture/state with explicitly scripted recognition. Separate real-speech
 cases send generated audio through the actual decoder/model. These layers verify
 different things and must not be described as human or pupil trials.
 
+The unmarked intent/interaction cases exercise the real read-back-OFF default.
+Existing confirmation, repair and recovery cases marked `readback_on` configure
+only their initial fixture preference to ON; the real reducer, API and bindings
+still run. Both contracts are intentional. Default-flow browser cases cover spoken
+command routing, draft-only storage, a separate final send, remove/undo, optional
+read-back persistence, panel dismissal, focus and narrow-screen settings.
+
 Coverage includes direct anonymous entry, language-bound recordings, English and
 Hindi commands, Roman phonetic proposals, exact Hindi/Latin repair, delayed/stale responses, approval
 replay, offline retained audio, keyboard focus, assignment versions, immutable

@@ -2,6 +2,7 @@
 
 from fastapi import HTTPException
 from playwright.sync_api import expect
+from test_review_browser import open_settings, screen_reader
 
 from test_audit import ready_audio
 from test_review_browser import capture, enter, review_page as audit_page_fixture
@@ -9,7 +10,7 @@ from test_turns import done, turn
 
 import pytest
 
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.readback_on]
 review_page = audit_page_fixture
 
 
@@ -275,8 +276,9 @@ def test_keyboard_remains_usable_when_web_audio_is_unavailable(review_page):
     )
     page.reload()
     expect(page.locator("#editor")).to_be_visible()
-    page.locator("#writing-settings").evaluate("el=>el.open=true")
-    page.locator("#sr-mode").check()
+    open_settings(page)
+    screen_reader(page, True)
+    page.locator("#settings-close").click()
     page.locator("#typed summary").click()
     page.locator("#typed-text").fill("अपनी लिखावट")
     page.locator("#text-form button").click()
@@ -287,7 +289,7 @@ def test_keyboard_remains_usable_when_web_audio_is_unavailable(review_page):
 
 def test_language_change_is_refused_while_capturing(review_page):
     page, _, _, _, _ = review_page
-    page.locator("#sr-mode").uncheck()
+    screen_reader(page, False)
     page.locator("#mic").click()
     expect(page.locator("#mic")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#language")).to_be_disabled()

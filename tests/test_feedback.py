@@ -1,8 +1,11 @@
+import pytest
 import csv
 import io
 from fastapi.testclient import TestClient
 from server.main import create_app
 from test_turns import approve, done, turn
+
+pytestmark = pytest.mark.readback_on
 
 
 def delivered(tmp_path, text="नदी के पास एक पेड़ है।"):

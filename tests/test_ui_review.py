@@ -2,11 +2,12 @@
 
 import pytest
 from playwright.sync_api import expect
+from test_review_browser import open_settings
 from test_review_browser import enter, narration, review_page as ui_fixture
 from test_turns import approve, done, turn
 
 review_page = ui_fixture
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.readback_on]
 
 
 def receipt(store):
@@ -90,13 +91,14 @@ def test_extra_large_long_context_fits_320_css_pixels(review_page):
         }
     )
     page.set_viewport_size({"width": 320, "height": 900})
+    open_settings(page)
     page.get_by_role("button", name="Text size: Standard", exact=True).click()
     page.get_by_role("button", name="Text size: Large", exact=True).click()
     page.get_by_role("button", name="High contrast: Off", exact=True).click()
     draft = store.draft("p1", long_assignment["id"])
     page.route("**/api/workspace", lambda route: route.fulfill(json=draft))
     page.reload()
-    page.locator("#writing-settings").evaluate("el=>el.open=true")
+    open_settings(page)
     expect(page.locator("#editor")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert (

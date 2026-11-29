@@ -2,6 +2,8 @@ import uuid
 import pytest
 from server.db import Store, Conflict
 
+pytestmark = pytest.mark.readback_on
+
 
 def test_switch_is_not_a_persistent_navigation_flag(store):
     d = turn(store, draft(store), "switch")

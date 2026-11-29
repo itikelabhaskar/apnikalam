@@ -245,37 +245,7 @@ small,
   color: var(--forest);
   text-decoration: underline;
 }
-.header-help {
-  position: relative;
-}
-.header-help summary {
-  font-size: 0.85rem;
-  padding: 8px;
-  white-space: nowrap;
-  min-height: 44px;
-}
-.header-help > div {
-  position: absolute;
-  right: 0;
-  top: 54px;
-  width: min(350px, calc(100vw - 32px));
-  padding: 24px;
-  background: white;
-  color: var(--ink);
-  border: 1px solid var(--line);
-  box-shadow: 0 12px 30px #132c201c;
-  border-radius: 16px;
-  z-index: 20;
-}
-.header-help h2 {
-  font-size: 1.3rem;
-}
-.header-help p {
-  font-size: 0.9rem;
-}
-.header-help kbd {
-  border-color: #ffffff40;
-}
+
 .context-strip {
   text-align: center;
   border-bottom: 1px solid var(--line);
@@ -960,17 +930,7 @@ footer small {
     font-size: 0.8rem;
     min-height: 36px;
   }
-  .header-help {
-    margin-left: auto;
-  }
-  .header-help summary {
-    padding: 3px 0;
-    min-height: 32px;
-    font-size: 0.75rem;
-  }
-  .top-inner:has(.header-help) {
-    gap: 6px 10px;
-  }
+
   .context-strip {
     font-size: 0.7rem;
     padding: 7px 16px;
@@ -1448,25 +1408,7 @@ html[data-contrast="high"] summary {
   .role-nav a {
     padding: 4px 8px;
   }
-  .header-help summary {
-    min-height: 44px;
-    min-width: 26px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .header-help summary > span {
-    display: none;
-  }
-  .header-help summary::marker {
-    content: "";
-  }
-  .header-help summary kbd {
-    padding: 1px 4px;
-  }
-  .header-help > div {
-    top: 48px;
-  }
+
   .question-card > .eyebrow {
     display: none;
   }
@@ -1566,10 +1508,4 @@ p,
     grid-column: 1;
     grid-row: auto;
   }
-}
-
-.brand-mark img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
 }

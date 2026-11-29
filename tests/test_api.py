@@ -1,6 +1,9 @@
+import pytest
 from fastapi.testclient import TestClient
 from server.main import create_app
 from test_turns import turn, approve, done
+
+pytestmark = pytest.mark.readback_on
 
 
 def test_capture_purpose_is_issued_by_authoritative_server(tmp_path):

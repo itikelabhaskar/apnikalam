@@ -1,6 +1,9 @@
+import pytest
 from concurrent.futures import ThreadPoolExecutor
 from server.db import Store, Conflict
 from test_turns import draft, turn, done
+
+pytestmark = pytest.mark.readback_on
 
 
 def test_simultaneous_approvals_commit_once(tmp_path):

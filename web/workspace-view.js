@@ -36,7 +36,7 @@ export function contextView(draft, makeButton) {
   for (const [index, question] of draft.assignment.questions.entries()) {
     const answered = draft.sentences.some((s) => s.question === index);
     const control = makeButton(
-      `${index + 1}. ${question.text} - ${answered ? "Approved answer" : "Not answered yet"}`,
+      `${index + 1}. ${question.text} - ${ui(answered ? "Draft answer" : "Not answered yet")}`,
       "question",
       { number: index + 1 },
     );
@@ -60,6 +60,13 @@ export function contextView(draft, makeButton) {
     words.append(item);
   }
   const proposal = draft.proposal;
+  document.getElementById("approval-note").textContent = ui(
+    draft.readbackEnabled
+      ? "Wait for the full read-back, or read the text in screen-reader mode. No change is saved yet."
+      : proposal?.kind === "submit"
+        ? "Check your complete draft. Choose Send only when this copy is ready."
+        : "Check this proposed change before applying it.",
+  );
   document.getElementById("yes").textContent =
     {
       submit: "Confirm and send to teacher",
@@ -84,7 +91,9 @@ export function contextView(draft, makeButton) {
     : "Your sentence";
   document.getElementById("typed-submit").textContent = repairing
     ? "Preview this replacement"
-    : "Read back this text";
+    : draft.readbackEnabled
+      ? "Read back this text"
+      : "Add to draft";
   typed.querySelector("summary").textContent = repairing
     ? "Type a replacement"
     : "Type instead";

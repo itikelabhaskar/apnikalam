@@ -3,10 +3,11 @@
 import pytest
 from pathlib import Path
 from playwright.sync_api import expect
+from test_review_browser import open_settings, close_settings, change_language
 from test_review_browser import review_page as fixture, capture, narration
 
 review_page = fixture
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.readback_on]
 
 
 def test_direct_entry_has_no_person_or_assignment_gate(review_page):
@@ -58,11 +59,11 @@ def test_language_switch_never_rewrites_approved_words(review_page):
     expect(page.locator("#language")).to_be_disabled()
     page.locator("#read-done").click()
     page.locator("#yes").click()
-    page.locator("#language").select_option("hi-Latn")
+    change_language(page, "hi-Latn")
     expect(page.locator("#question-text")).to_contain_text("Hare paudhe")
     expect(page.locator("#answers")).to_contain_text("My EXACT answer: DNA, dna.")
     expect(page.locator("#roman-hint")).to_be_visible()
-    page.locator("#language").select_option("hi")
+    change_language(page, "hi")
     expect(page.locator("#question-text")).to_have_attribute("lang", "hi")
     expect(page.locator("#question-text")).to_contain_text("हरे पौधे")
     expect(page.locator("#answers")).to_contain_text("My EXACT answer: DNA, dna.")
@@ -169,7 +170,7 @@ def test_first_listen_gesture_unlocks_audio_and_never_opens_mic(review_page):
 
 def test_hindi_interface_never_translates_literal_answer_words(review_page):
     page, _, _, _, _ = review_page
-    page.locator("#language").select_option("hi")
+    change_language(page, "hi")
     page.locator("#typed").evaluate("el=>el.open=true")
     page.locator("#typed-text").fill("Teacher Ready? Student!")
     page.locator("#typed-submit").click()
@@ -219,6 +220,7 @@ def test_voice_preview_after_stop_does_not_restart_recording(review_page):
     page.locator("#mic").click()
     expect(page.locator("#mic")).to_have_attribute("aria-pressed", "true")
     page.keyboard.press("Escape")
+    open_settings(page)
     page.locator("#voice-preview").click()
     page.wait_for_timeout(1200)
     expect(page.locator("#mic")).not_to_have_attribute("aria-pressed", "true")
@@ -251,6 +253,7 @@ def test_missing_clean_workspace_keeps_a_local_recovery_and_can_restart(review_p
     assert page.evaluate(
         "async()=>Boolean(await (await import('/storage.js')).previousRecovery())"
     )
+    close_settings(page)
     page.locator("#restore").click()
     expect(page.locator("#mic")).to_be_enabled()
     replacement = page.evaluate(
@@ -277,6 +280,7 @@ def test_teacher_writing_link_opens_selected_question_without_roster(review_page
     )
     page.goto(url + "/?assignment=" + work["id"] + "&pupil=p1")
     expect(page.locator("#question-text")).to_have_text("What did you observe today?")
+    close_settings(page)
     page.locator("#restore").click()
     expect(page.locator("#mic")).to_be_enabled()
     expect(page.locator("#language")).to_have_value("en")
@@ -311,7 +315,7 @@ def test_missing_server_draft_preserves_pending_content_for_download(
         c.execute("DELETE FROM drafts WHERE id=?", (current["id"],))
     page.reload()
     expect(page.locator("#restore")).to_have_text("Start a new writing practice")
-    page.locator("#writing-settings").evaluate("el=>el.open=true")
+    open_settings(page)
     with page.expect_download() as saved:
         page.locator("#download-recovery").click()
     copy = json.loads(Path(saved.value.path()).read_text())
@@ -321,6 +325,7 @@ def test_missing_server_draft_preserves_pending_content_for_download(
         with page.expect_download() as recording:
             page.locator("#download-recording").click()
         assert Path(recording.value.path()).read_bytes() == audio
+    close_settings(page)
     page.locator("#restore").click()
     expect(page.locator("#mic")).to_be_enabled()
     assert (
@@ -341,7 +346,7 @@ def test_missing_server_draft_preserves_pending_content_for_download(
 def test_decision_controls_have_the_selected_language(review_page, lang):
     page, _, _, _, _ = review_page
     if lang != "en":
-        page.locator("#language").select_option(lang)
+        change_language(page, lang)
     page.locator("#typed").evaluate("el=>el.open=true")
     page.locator("#typed-text").fill("My literal answer.")
     page.locator("#typed-submit").click()

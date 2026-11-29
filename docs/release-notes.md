@@ -1,4 +1,31 @@
-# Version 0.3
+# Release notes
+
+## 0.4.0
+
+Speech enters an editable draft without repeating each sentence. Optional
+read-back confirmation lives in Settings and starts off. Final assignment review
+and delivery remain separate; later edits never change delivered receipts.
+
+Complete voice intents are recognised before answer text, with bounded support
+for observed wake-word mishearings. Next question advances, or opens review at the
+end. Supported send phrases first open review when no reviewed copy is pending.
+This is a finite command grammar, not unrestricted conversational understanding.
+
+The header uses an original pen-nib mark, visible hover/focus controls, a
+light-dismiss Help popover and a Settings dialog. Both panels have labelled close
+actions. Settings groups language, accessibility, read-back and saved-work controls.
+Saved-work, receipt and error messages can close without deleting content. Draft
+sentence removal is labelled, reversible through Undo, and independent of receipts.
+
+Controller checks distinguish the normal draft flow from the optional read-back
+flow. Generated voice/model probes retain their raw misrecognitions; human speech,
+subjective pronunciation and physical assistive-technology trials remain open.
+
+Verification on 29 November 2026: 123 domain/API checks, 88 isolated browser checks,
+three running-stack neural-speech/recorder checks and both Node audio checks passed.
+Installed Brave passed explicit playback, visible header hover, outside dismissal
+and narrow large-text checks in a disposable context. These checks do not establish
+human command accuracy, physical audio output or full WCAG conformance.
 
 ## 0.3.1
 

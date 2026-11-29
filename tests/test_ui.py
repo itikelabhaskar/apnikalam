@@ -5,11 +5,12 @@ These are UI contracts, never measured microphone recognition or human trials.
 
 import pytest
 from playwright.sync_api import expect
+from test_review_browser import open_settings, close_settings
 from test_review_browser import enter, review_page as ui_page_fixture
 
 review_page = ui_page_fixture
 
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.readback_on]
 
 
 def test_english_shell_keeps_real_voice_and_teacher_entry(review_page):
@@ -27,22 +28,22 @@ def test_english_shell_keeps_real_voice_and_teacher_entry(review_page):
 def test_classroom_start_is_not_buried_below_mobile_intro(review_page):
     page, _, _, _, _ = review_page
     page.set_viewport_size({"width": 375, "height": 844})
-    page.locator("#writing-settings").evaluate("el=>el.open=false")
+    close_settings(page)
     assert page.locator("#mic").bounding_box()["y"] < 1000
 
 
 def test_help_shortcut_does_not_steal_typing_or_confirm(review_page):
     page, _, _, _, _ = review_page
     page.keyboard.press("?")
-    assert page.locator(".header-help").evaluate("el => el.open")
+    assert page.locator("#help-panel").evaluate("el => el.matches(':popover-open')")
     page.keyboard.press("Escape")
-    assert not page.locator(".header-help").evaluate("el => el.open")
+    assert not page.locator("#help-panel").evaluate("el => el.matches(':popover-open')")
     enter(page)
     page.locator("#typed > summary").click()
     page.locator("#typed-text").focus()
     page.keyboard.type("Is this my own answer?")
     expect(page.locator("#typed-text")).to_have_value("Is this my own answer?")
-    assert not page.locator(".header-help").evaluate("el => el.open")
+    assert not page.locator("#help-panel").evaluate("el => el.matches(':popover-open')")
 
 
 def test_teacher_refresh_waits_for_controller(review_page):
@@ -59,16 +60,18 @@ def test_teacher_refresh_waits_for_controller(review_page):
 
 def test_display_preferences_persist_and_fit_mobile(review_page):
     page, _, _, _, _ = review_page
+    open_settings(page)
     page.get_by_role("button", name="Text size: Standard", exact=True).click()
     expect(page.locator("html")).to_have_attribute("data-text-size", "large")
     page.get_by_role("button", name="High contrast: Off", exact=True).click()
     expect(page.locator("html")).to_have_attribute("data-contrast", "high")
     page.reload()
-    page.locator("#writing-settings").evaluate("el=>el.open=true")
+    open_settings(page)
     expect(page.locator("html")).to_have_attribute("data-text-size", "large")
     expect(
         page.get_by_role("button", name="High contrast: On", exact=True)
     ).to_have_attribute("aria-pressed", "true")
+    close_settings(page)
     page.set_viewport_size({"width": 375, "height": 900})
     enter(page)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -105,9 +108,10 @@ def test_separate_teacher_note_reaches_student_without_changing_receipt(review_p
     expect(page.locator(".answer").first).to_have_text("My exact answer.")
     assert store.submission(receipt["id"]) == receipt
     page.goto(url)
-    page.locator("#writing-settings").evaluate("el=>el.open=true")
+    open_settings(page)
     if page.locator("#restore").is_visible():
         page.locator("#restore").click()
+    close_settings(page)
     page.locator("#feedback-refresh").click()
     expect(page.locator("#feedback-list")).to_contain_text(
         "Please add your own example. <b>literal</b>"
@@ -126,7 +130,7 @@ def test_question_answer_optional_context_order_and_keyboard(review_page, width)
     enter(page)
     expect(page.locator("#question-extras")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.locator("#writing-settings").evaluate("el=>el.open=false")
+    close_settings(page)
     if width < 800:
         question = page.locator("#question-context").bounding_box()
         answer = page.locator("#answer-card").bounding_box()

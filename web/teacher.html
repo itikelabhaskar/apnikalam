@@ -7,6 +7,8 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Teacher workspace - Apni Kalam</title>
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/panels.css" />
+    <script type="module" src="/panels.js"></script>
     <script type="module" src="/display-settings.js"></script>
     <script type="module" src="/teacher.js"></script>
   </head>
@@ -15,13 +17,22 @@
     <header class="top">
       <div class="top-inner">
         <a class="brand" href="/" aria-label="Apni Kalam, student workspace"
+          ><span class="brand-mark" aria-hidden="true"
+            ><img src="/favicon.svg?v=2" alt="" /></span
           >Apni <em>Kalam</em></a
         >
         <nav class="role-nav" aria-label="Choose workspace">
           <a href="/">Student</a
           ><a href="/teacher" aria-current="page">Teacher</a>
         </nav>
-        <span class="fine">Your questions. Their own words.</span>
+        <button
+          id="settings-toggle"
+          class="header-control"
+          aria-haspopup="dialog"
+          aria-controls="settings-panel"
+        >
+          Settings
+        </button>
       </div>
     </header>
     <div class="context-strip">
@@ -29,6 +40,26 @@
       <span>Exact answers, preserved at the moment of submission.</span>
     </div>
     <main id="teacher-main">
+      <dialog
+        id="settings-panel"
+        class="settings-panel"
+        aria-labelledby="settings-title"
+      >
+        <div class="panel-heading">
+          <h2 id="settings-title" tabindex="-1" autofocus>Settings</h2>
+          <button
+            id="settings-close"
+            class="close-control"
+            aria-label="Close settings"
+          >
+            ×
+          </button>
+        </div>
+        <div class="settings-content">
+          <h3>Display &amp; accessibility</h3>
+          <div id="display-settings-host"></div>
+        </div>
+      </dialog>
       <div class="teacher-intro">
         <p class="eyebrow">Your classroom</p>
         <h1>A place for their own words.</h1>

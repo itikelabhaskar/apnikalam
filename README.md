@@ -3,8 +3,8 @@
 **Your voice. Your words. Your decision.**
 
 A voice-led writing prototype for students who find typing difficult,
-including blind and low-vision learners. Speak an answer, hear the exact transcript,
-inspect or repair its spelling, and approve the copy a teacher receives.
+including blind and low-vision learners. Speak an answer, inspect or repair its
+spelling, and approve the copy a teacher receives. Answer read-back is optional.
 The app does not generate or grade answers. Roman Hindi offers an explicitly
 reviewable phonetic conversion of recognised Hindi; it never changes saved words.
 
@@ -30,21 +30,31 @@ internet; warmed-up local inference does not call an external transcription API.
 
 1. Open the app. A fictional science question is already ready; no name, roster
    or assignment selection is required. You supply every answer.
-2. Use **Start dictation** and speak, or choose **Type instead**. In **Language &
-   accessibility**, choose English, Hindi in Devanagari, or Hindi in Roman letters.
-3. Listen to the literal read-back. Use **Repair words** to select a numbered word
+2. Use **Start dictation** and speak, or choose **Type instead**. In **Settings**,
+   choose English, Hindi in Devanagari, or Hindi in Roman letters.
+3. Your words go into an editable draft. Use **Repair words** to select a numbered word
    or phrase. Choose the teacher's exact spelling, spell by letter, or type a
    literal replacement. Review the proposed change before approving it.
-4. Select **Review assignment**, check every answer including blanks, then confirm.
+4. Say **next question** to advance, or **review assignment** to check the complete
+   draft. At the last question, **next question** opens review. Choose **Send to
+   teacher** only when this is the copy you want to deliver.
 5. Open **Teacher** directly and open the matching receipt. No password or sign-in
    is required. Its answer and hash stay frozen after later edits.
 
-**Language & accessibility** contains text size, high contrast, voice preview
-and screen-reader controls. Display preferences persist across student, teacher and receipt
+**Settings** contains language, text size, high contrast, voice preview,
+screen-reader controls and saved work. **Read my answer back for confirmation**
+is off initially. Turn it on to hear and explicitly approve each sentence before
+it enters the draft. Final review and sending remain separate in both modes.
+**Help & keys** closes with its ×, Escape or an outside click; Settings also has
+close and backdrop actions. A sentence's × removes that draft sentence and Undo
+restores it. Closing a notification does not delete work or delivered receipts.
+Display preferences persist across student, teacher and receipt
 screens. **Use screen reader** mutes automatic app narration; explicit Listen,
 Read again, spelling and voice-help actions still play on request. Deliberately choose
-**I've read it - enable reply** after reading. This action cannot detect whether
-assistive technology finished speaking. **Esc** stops playback/capture and never
+**I've read it - enable reply** after reading a proposal with read-back enabled.
+This action cannot detect whether
+assistive technology finished speaking. **Esc** closes an open panel; otherwise
+it stops playback/capture and never
 approves a change. **Alt + M** starts/finishes recording. Real handset and TalkBack
 usability still require human checks. A reopened tab shows the saved question
 directly; **Continue writing here** deliberately transfers recording ownership.
@@ -86,7 +96,10 @@ teacher-receipt journey. See [accessibility checks and limits](docs/accessibilit
 The browser workspace is anonymous, not pupil authentication. Existing classroom
 authoring APIs and older drafts remain compatible, without a student-picker screen.
 This is not a multi-school production system. Speech can misrecognize words or
-script; the read-back, repair and fresh approval are necessary. Browser and public-
+script; checking the draft, exact repair and deliberate final approval remain
+necessary. Complete supported commands control the app; unsupported command-like
+phrases with the Kalam wake word are refused. This is bounded command recognition,
+not general conversational understanding. Browser and public-
 corpus checks do not establish recognition accuracy for pupils, human intelligibility,
 physical TalkBack performance or learning outcomes. A service-worker installation,
 continuous spoken interruption and automatic Sheets synchronization are not shipped.

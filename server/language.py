@@ -179,6 +179,12 @@ class Guide(str):
 
 # Keys are the established Hindi prompts; only explicitly marked guidance is translated.
 ENGLISH = {
+    "आदेश अलग से बोलिए। पहले कलम कहना वैकल्पिक है।": "Say a command on its own. Kalam is optional.",
+    "प्रति तैयार है। इसे जाँचें, फिर तैयार होने पर पुष्टि करें।": "Your copy is ready. Check it, then confirm when ready.",
+    "प्रस्तावित बदलाव जाँचें, फिर तय करें कि इसे रखना है या नहीं।": "Check the proposed change, then choose whether to keep it.",
+    "तैयार होने पर अगला प्रश्न या समीक्षा करो कहें।": "Say next question or review assignment when you are ready.",
+    "मसौदा बदल गया। अगला प्रश्न या समीक्षा करो कहें।": "Draft updated. Say next question or review assignment.",
+    "आदेश समझ नहीं आया। अगला प्रश्न या समीक्षा करो कहें। आपका उत्तर नहीं बदला।": "I could not match that command. Say next question or review assignment. Your answer was not changed.",
     "शब्द क्रम सीमा से बाहर है": "Those word numbers are outside the available range. Choose again.",
     "क्या यह सही है?": "Is this sentence correct? Say yes or no.",
     "क्या यह वाक्य हटाना है?": "Remove this sentence? Say yes or no.",
@@ -236,7 +242,7 @@ ENGLISH = {
     "चुना हुआ पाठ: {text}": "Selected words: {text}",
     "{first} से {last}: {text}": "Words {first} to {last}: {text}",
     "अंदर बदलने वाली जगह और चिन्ह: {text}": "Spaces and punctuation inside the selection: {text}",
-    "काम फिर खुला।": "Your work is ready. Say a sentence, then check the read-back before approving.",
+    "काम फिर खुला।": "Your work is ready. Continue writing or review your assignment.",
     "टीचर को भेज दिया। रसीद {receipt}": "Sent to your teacher. Receipt {receipt}.",
     "भाषा बदल गई। सहेजे शब्द नहीं बदले।": "Language changed. Your saved words have not changed.",
     "लंबित पाठ या रिकॉर्डिंग के दौरान भाषा नहीं बदल सकती": "Finish or cancel the pending proposal or recording before changing language.",

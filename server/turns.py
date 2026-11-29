@@ -24,6 +24,8 @@ from .words import (
     compose,
     number,
     command,
+    command_like,
+    dictation_literal,
     confirmation,
     MENUS,
     PROMPTS,
@@ -90,6 +92,7 @@ def initial(id, pupil, assignment):
         "receipt": None,
         "unknowns": 0,
         "speech": [],
+        "readbackEnabled": False,
     }
     fresh(d)
     say(d, question_speech(d))
@@ -108,6 +111,8 @@ def question_speech(d, q=None):
 
 
 def literal_speech(d, text, raw=None):
+    if isinstance(raw, str):
+        raw = dictation_literal(raw) or raw
     if (
         language(d) == "hi-Latn"
         and isinstance(raw, str)
@@ -162,6 +167,30 @@ def require_settled(d):
         raise Conflict(guide(d, "पहले लंबित बदलाव पूरा करें या रद्द करें"))
 
 
+def readback_enabled(d):
+    return d.get("readbackEnabled", False) is True
+
+
+def stage_proposal(d, force_readback=False):
+    fresh(d)
+    if readback_enabled(d) or force_readback:
+        d["mode"] = "reading_back"
+        narrate(d)
+    else:
+        d["mode"] = "awaiting_reply"
+        d["proposal"]["replyNonce"] = uid()
+        d["nonce"] = d["proposal"]["replyNonce"]
+        say(
+            d,
+            guide(
+                d,
+                "Your copy is ready. Check it, then confirm when ready."
+                if d["proposal"]["kind"] == "submit"
+                else "Check the proposed change, then choose whether to keep it.",
+            ),
+        )
+
+
 def proposal(d, kind, text="", **extra):
     p = {
         "id": uid(),
@@ -172,11 +201,7 @@ def proposal(d, kind, text="", **extra):
         **extra,
     }
     d["proposal"] = p
-    d["mode"] = "reading_back"
-    d["unknowns"] = 0
-    d["replyPaused"] = False
-    d["nonce"] = uid()
-    narrate(d)
+    stage_proposal(d)
 
 
 def narrate(d):
@@ -272,10 +297,26 @@ def undo_description(d, before, after):
     return " । ".join(p[1] for p in parts)
 
 
+def undo_history(d):
+    if "undoStack" in d:
+        return list(d["undoStack"])
+    stack = []
+    for revision in d.get("revisions", []):
+        if revision["operation"] == "undo":
+            if stack:
+                stack.pop()
+        else:
+            stack.append(revision["revision"])
+    return stack
+
+
 def apply_content(d):
     p = d["proposal"]
     before = copy.deepcopy(d["sentences"])
+    undos = undo_history(d)
     if p["kind"] == "undo":
+        if not undos or p.get("undoRevision", undos[-1]) != undos[-1]:
+            raise Conflict(guide(d, "वापस लेने के लिए कोई बदलाव नहीं है"))
         d["sentences"] = copy.deepcopy(p["restore"])
     elif p["kind"] == "delete":
         d["sentences"] = [s for s in d["sentences"] if s["id"] != p["targetId"]]
@@ -305,6 +346,9 @@ def apply_content(d):
             "raw": p.get("raw"),
             "provenance": p.get("provenance", "literal"),
         }
+    )
+    d["undoStack"] = (
+        undos[:-1] if p["kind"] == "undo" else undos + [d["contentRevision"]]
     )
     d["proposal"] = None
     d["selection"] = None
@@ -408,8 +452,7 @@ def reprompt(d, reason):
     d = copy.deepcopy(d)
     fresh(d)
     if d["mode"] in ["reading_back", "awaiting_reply"] and d["proposal"]:
-        d["mode"] = "reading_back"
-        narrate(d)
+        stage_proposal(d)
     elif d["mode"] in MENU_MODES:
         menu_speech(d)
         if d["mode"] == "spelling" and d["pieces"]:
@@ -430,6 +473,8 @@ def reprompt(d, reason):
                 "चुने हुए स्थान के लिए नया शब्द बोलिए। या कलम सूची, या कलम अक्षर से लिखो कहिए।",
             ),
         )
+    elif not readback_enabled(d):
+        say(d, guide(d, "Say next question or review assignment when you are ready."))
     else:
         say(d, question_speech(d), guide(d, "अपना वाक्य फिर बोलिए।"))
     if reason:
@@ -450,12 +495,18 @@ def reduce(d, e):
             return reprompt(d, identity)
         fresh(d)
         if d["proposal"]:
-            d["mode"] = "reading_back"
-            narrate(d)
+            stage_proposal(d)
             say(d, identity, *d["speech"])
         else:
             say(d, identity, question_speech(d))
             d["mode"] = "idle"
+    elif a == "readback_setting":
+        require_settled(d)
+        if not isinstance(e.get("enabled"), bool):
+            raise Refusal("Choose whether answer read-back is enabled.")
+        d["readbackEnabled"] = e["enabled"]
+        fresh(d)
+        say(d)
     elif a == "language":
         selected = e.get("language")
         if selected not in LANGUAGES:
@@ -513,9 +564,7 @@ def reduce(d, e):
             p = d["proposal"]
             if p.get("base"):
                 d["proposal"] = p["base"]
-                d["mode"] = "reading_back"
-                fresh(d)
-                narrate(d)
+                stage_proposal(d)
             elif p["kind"] == "replace":
                 d["proposal"] = None
                 d["mode"] = "replacement"
@@ -551,6 +600,9 @@ def reduce(d, e):
             raise Conflict(guide(d, "पहले लंबित वाक्य का निर्णय करें"))
         target_id = d["proposal"].get("targetId") if d["proposal"] else None
         text = literal_text(e["text"])
+        provenance = e.get("provenance", "typed")
+        if not isinstance(provenance, str):
+            raise Refusal("Text provenance must be a label.")
         d["selection"] = None
         proposal(
             d,
@@ -558,16 +610,18 @@ def reduce(d, e):
             text,
             targetId=target_id,
             raw=e.get("raw", e["text"]),
-            provenance=e.get("provenance", "typed"),
+            provenance=provenance,
         )
+        if not readback_enabled(d) and not provenance.startswith("recovered"):
+            apply_content(d)
+            say(d, guide(d, "Draft updated. Say next question or review assignment."))
     elif a in ["cancel", "back"]:
         if a == "back" and d["mode"] in ["glossary", "spelling"]:
             d["mode"] = "replacement"
             say(d, guide(d, "नया शब्द बोलिए।"))
         elif a == "back" and d["proposal"]:
-            d["mode"] = "reading_back"
-            fresh(d)
-            narrate(d)
+            stage_proposal(d)
+            return d
         else:
             d["proposal"] = None
             d["selection"] = None
@@ -716,6 +770,26 @@ def reduce(d, e):
     elif a == "inspect":
         t = require_target(d)
         say(d, *inspect_segments(selected_text(d) or t["text"], language=language(d)))
+    elif a == "remove_sentence":
+        require_settled(d)
+        sentence = next(
+            (
+                s
+                for s in d["sentences"]
+                if s["id"] == e.get("sentenceId") and s["question"] == d["question"]
+            ),
+            None,
+        )
+        if not sentence:
+            raise Refusal("That sentence is no longer in this answer.")
+        proposal(
+            d,
+            "delete",
+            sentence["text"],
+            targetId=sentence["id"],
+            provenance="explicit removal",
+        )
+        apply_content(d)
     elif a == "delete":
         require_settled(d)
         t = require_target(d)
@@ -724,21 +798,30 @@ def reduce(d, e):
         if d["proposal"]:
             return reduce(d, {**e, "action": "cancel"})
         require_settled(d)
-        if not d["revisions"]:
+        available = undo_history(d)
+        if not available:
             raise Conflict(guide(d, "वापस लेने के लिए कोई बदलाव नहीं है"))
-        r = d["revisions"][-1]
+        r = next(r for r in d["revisions"] if r["revision"] == available[-1])
         proposal(
             d,
             "undo",
             undo_description(d, r["before"], d["sentences"]),
             restore=r["before"],
+            undoRevision=r["revision"],
         )
-    elif a in ["next_question", "previous_question", "question"]:
+        if not readback_enabled(d):
+            apply_content(d)
+    elif a in ["next_question", "previous_question", "question", "finish_answer"]:
         require_settled(d)
+        if (
+            a in ["next_question", "finish_answer"]
+            and d["question"] == len(d["assignment"]["questions"]) - 1
+        ):
+            return reduce(d, {**e, "action": "submit"})
         n = (
             e.get("number", 1) - 1
             if a == "question"
-            else d["question"] + (1 if a == "next_question" else -1)
+            else d["question"] + (1 if a in ["next_question", "finish_answer"] else -1)
         )
         if not 0 <= n < len(d["assignment"]["questions"]):
             raise Conflict(guide(d, "इस दिशा में प्रश्न नहीं है"))
@@ -779,9 +862,7 @@ def reduce(d, e):
         if d["mode"] in ["words", "sentences", "glossary", "spelling", "replacement"]:
             return reprompt(d, "")
         elif d["proposal"]:
-            d["mode"] = "reading_back"
-            fresh(d)
-            narrate(d)
+            stage_proposal(d, force_readback=True)
         elif d["mode"] in ["words", "sentences", "glossary", "spelling"]:
             menu_speech(d)
         else:
@@ -791,7 +872,7 @@ def reduce(d, e):
 
         say(
             d,
-            guide(d, "हर आदेश से पहले कलम कहें।"),
+            guide(d, "Say a command on its own. Kalam is optional."),
             *(
                 ["Kalam, " + aliases[0] for aliases in EN_COMMANDS.values()]
                 if language(d) == "en"
@@ -809,9 +890,7 @@ def reduce(d, e):
         and d["mode"] in ["reading_back", "awaiting_reply", "rejected"]
     ):
         auxiliary = d["speech"]
-        d["mode"] = "reading_back"
-        fresh(d)
-        narrate(d)
+        stage_proposal(d)
         d["speech"] = auxiliary + d["speech"]
     elif a in ["inspect", "help", "read_question"] and d["mode"] in [
         "words",
@@ -828,9 +907,29 @@ def reduce(d, e):
 
 def interpret(d, text, purpose):
     # Audio purpose is bound at upload, never inferred from result arrival.
-    cmd = command(text, bare=purpose == "menu_reply")
+    literal = (
+        dictation_literal(text) if purpose in ["dictation", "replacement"] else None
+    )
+    if literal is not None:
+        return {
+            "action": "replace" if purpose == "replacement" else "text",
+            "text": recognised_text(d, literal),
+            "raw": literal,
+            "provenance": "explicit literal recognition",
+        }
+    cmd = command(text, bare=True)
     if cmd:
         a, arg = cmd
+        if a == "send":
+            p = d.get("proposal")
+            if p and p["kind"] == "submit" and d["mode"] == "awaiting_reply":
+                return {
+                    "action": "confirm",
+                    "yes": True,
+                    "proposalId": p["id"],
+                    "replyNonce": p["replyNonce"],
+                }
+            return {"action": "submit"}
         if a == "question":
             return {"action": a, "number": arg}
         if a == "one_replace":
@@ -858,6 +957,11 @@ def interpret(d, text, purpose):
                 ),
             }
         return {"action": a}
+    if command_like(text):
+        return {
+            "action": "reprompt",
+            "reason": "I could not match that command. Say next question or review assignment. Your answer was not changed.",
+        }
     if purpose == "confirmation":
         p = d["proposal"]
         return {

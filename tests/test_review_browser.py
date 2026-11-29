@@ -21,7 +21,7 @@ from playwright.sync_api import sync_playwright, expect
 import server.main as main
 from fastapi import Response
 
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.readback_on]
 
 
 @contextlib.contextmanager
@@ -114,11 +114,16 @@ def review_page(tmp_path, monkeypatch):
             }""")
             page.goto(url)
             expect(page.locator("#editor")).to_be_visible()
-            page.locator("#writing-settings").evaluate("el => el.open = true")
-            page.get_by_label("Use screen reader").check()
+            screen_reader(page, True)
             page.wait_for_function(
                 "()=>!document.querySelector('#speech-health').textContent.includes('जाँची')"
             )
+            # The editor appears before its initial Resume acknowledgement. Test
+            # setup must not force an assignment takeover across that outbox write.
+            page.wait_for_function("""async()=>{
+              const disk=await import('/storage.js'), r=await disk.read();
+              return r.state?.turnSeq > 0 && !r.event;
+            }""")
             yield page, url, app.state.store, transcripts, requests
             browser.close()
 
@@ -140,7 +145,6 @@ def enter(page):
     if page.locator("#restore").is_visible():
         page.locator("#restore").click()
     expect(page.locator("#mic")).to_be_enabled()
-    page.locator("#writing-settings").evaluate("el => el.open = true")
     page.locator("#assignment-title").focus()
 
 
@@ -375,3 +379,29 @@ def test_wait_notice_does_not_abandon_a_running_recognition(review_page):
     held[0].continue_()
     expect(page.locator("#proposal-text")).to_contain_text("मेरे अपने शब्द")
     outbox_clear(page)
+
+
+def open_settings(page):
+    if page.locator("#settings-panel").count() and not page.locator(
+        "#settings-panel"
+    ).evaluate("el=>el.open"):
+        page.locator("#settings-toggle").click()
+
+
+def close_settings(page):
+    if page.locator("#settings-panel").count() and page.locator(
+        "#settings-panel"
+    ).evaluate("el=>el.open"):
+        page.locator("#settings-close").click()
+
+
+def screen_reader(page, enabled=True):
+    page.locator("#sr-mode").evaluate(
+        "(el,value)=>{el.checked=value;el.dispatchEvent(new Event('change'));}", enabled
+    )
+
+
+def change_language(page, language):
+    open_settings(page)
+    page.locator("#language").select_option(language)
+    close_settings(page)

@@ -4,10 +4,11 @@ import json
 from pathlib import Path
 import pytest
 from playwright.sync_api import expect
+from test_review_browser import change_language
 from test_review_browser import review_page as fixture
 
 review_page = fixture
-pytestmark = pytest.mark.browser
+pytestmark = [pytest.mark.browser, pytest.mark.readback_on]
 
 
 def scan(page):
@@ -23,7 +24,7 @@ def scan(page):
 def test_language_workspace_and_proposal_axe_and_reflow(review_page, lang, tmp_path):
     page, _, _, _, _ = review_page
     if lang != "en":
-        page.locator("#language").select_option(lang)
+        change_language(page, lang)
         expect(page.locator("html")).to_have_attribute("data-writing-language", lang)
     report = scan(page)
     (tmp_path / (lang + "-initial-axe.json")).write_text(

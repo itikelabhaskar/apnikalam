@@ -63,22 +63,19 @@ def test_synthetic_english_microphone_to_exact_teacher_receipt(tmp_path):
         page = browser.new_page()
         page.goto(base)
         expect(page.locator("#editor")).to_be_visible()
-        page.locator("#writing-settings").evaluate("el=>el.open=true")
-        page.locator("#sr-mode").check()
+        page.locator("#sr-mode").evaluate(
+            "el=>{el.checked=true;el.dispatchEvent(new Event('change'))}"
+        )
         expect(page.locator("#mic")).to_be_enabled()
         page.locator("#mic").click()
         expect(page.locator("#mic")).to_have_attribute("aria-pressed", "true")
         page.wait_for_timeout(4500)
         if page.locator("#mic").get_attribute("aria-pressed") == "true":
             page.locator("#mic").click()
-        expect(page.locator("#proposal-text")).not_to_be_empty(timeout=150000)
-        proposed = page.locator("#proposal-text").inner_text()
+        expect(page.locator("#answers p")).not_to_be_empty(timeout=150000)
+        proposed = page.locator("#answers p").first.inner_text()
         assert "plants" in proposed.lower() and "sunlight" in proposed.lower(), proposed
-        page.locator("#read-done").click()
-        page.locator("#yes").click()
-        expect(page.locator("#answers")).to_contain_text(proposed)
         page.get_by_role("button", name="Review assignment", exact=True).click()
-        page.locator("#read-done").click()
         page.locator("#yes").click()
         expect(page.locator("#receipt")).to_contain_text("Sent to your teacher")
         d = page.evaluate(
@@ -89,4 +86,61 @@ def test_synthetic_english_microphone_to_exact_teacher_receipt(tmp_path):
         assert row["snapshot"]["questions"][0]["sentences"][0]["text"] == proposed
         page.goto(base + "/teacher/print/" + row["id"])
         expect(page.locator(".answer")).to_have_text(proposed)
+        browser.close()
+
+
+@pytest.mark.browser
+def test_generated_review_command_through_real_recorder_is_not_answer_text(tmp_path):
+    """One generated clip is a routing diagnostic, not command accuracy evidence."""
+    from playwright.sync_api import sync_playwright, expect
+
+    base, speech = endpoints()
+    generated = httpx.post(
+        speech + "/synthesize",
+        json={"text": "Kalam review assignment", "language": "en"},
+        timeout=95,
+    )
+    generated.raise_for_status()
+    path = tmp_path / "generated-command.wav"
+    with wave.open(io.BytesIO(generated.content)) as source:
+        params, samples = source.getparams(), source.readframes(source.getnframes())
+    with wave.open(str(path), "wb") as target:
+        target.setparams(params)
+        target.writeframes(
+            b"\0\0" * params.framerate + samples + b"\0\0" * params.framerate
+        )
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            args=[
+                "--use-fake-ui-for-media-stream",
+                "--use-fake-device-for-media-stream",
+                f"--use-file-for-fake-audio-capture={path}",
+            ]
+        )
+        page = browser.new_page()
+        page.goto(base)
+        expect(page.locator("#editor")).to_be_visible()
+        page.locator("#sr-mode").evaluate(
+            "el=>{el.checked=true;el.dispatchEvent(new Event('change'))}"
+        )
+        page.locator("#typed").evaluate("el=>el.open=true")
+        page.locator("#typed-text").fill("My deliberately typed answer.")
+        page.locator("#typed-submit").click()
+        expect(page.locator("#answers")).to_contain_text(
+            "My deliberately typed answer."
+        )
+        page.locator("#mic").click()
+        page.wait_for_timeout(4800)
+        if page.locator("#mic").get_attribute("aria-pressed") == "true":
+            page.locator("#mic").click()
+        expect(page.locator("#review-questions")).to_contain_text(
+            "My deliberately typed answer.", timeout=150000
+        )
+        assert page.locator("#answers article").count() == 1
+        d = page.evaluate(
+            "async()=> (await (await import('/storage.js')).read()).state"
+        )
+        assert not d.get("receipt") and d["proposal"]["kind"] == "submit"
+        page.locator("#yes").click()
+        expect(page.locator("#receipt")).to_be_visible()
         browser.close()

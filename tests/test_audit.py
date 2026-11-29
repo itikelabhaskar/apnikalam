@@ -12,6 +12,8 @@ from server.words import ALPHABETS, compose, inspect_text
 from test_speech import wav
 from test_turns import approve, done, draft, turn
 
+pytestmark = pytest.mark.readback_on
+
 
 def ready_audio(store, d, purpose, text):
     job = str(uuid.uuid4())

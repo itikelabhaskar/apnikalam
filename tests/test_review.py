@@ -7,6 +7,8 @@ from server.words import command
 from test_turns import draft, turn, done, approve
 from test_speech import wav
 
+pytestmark = pytest.mark.readback_on
+
 
 @pytest.fixture
 def store(tmp_path):

@@ -7,6 +7,8 @@ from server.audio import validate_wav
 from server.db import Store, Conflict
 from test_turns import draft, turn, done
 
+pytestmark = pytest.mark.readback_on
+
 
 def wav(seconds=1, amplitude=3000):
     b = io.BytesIO()

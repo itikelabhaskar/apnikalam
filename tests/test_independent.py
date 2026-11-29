@@ -6,6 +6,7 @@ Controlled response/recognition delivery tests ownership, not human speech.
 from uuid import uuid4
 import pytest
 from playwright.sync_api import expect
+from test_review_browser import screen_reader
 from server.db import Store
 from server.turns import Conflict
 from test_review_browser import (
@@ -15,6 +16,8 @@ from test_review_browser import (
     capture,
     outbox_clear,
 )
+
+pytestmark = pytest.mark.readback_on
 
 review_page = independent_page_fixture
 
@@ -275,7 +278,7 @@ def test_stop_allows_typing_after_permission_is_left_unanswered(review_page):
     page.locator("#mic").click()
     page.wait_for_function("() => window.micRequests===1")
     page.locator("#stop").click()
-    page.locator("#sr-mode").check()
+    screen_reader(page, True)
     typed(page, "बिना माइक अनुमति के अपना उत्तर।")
     page.locator("#read-done").click()
     page.locator("#yes").click()

@@ -13,7 +13,7 @@ from fastapi import FastAPI, Request, HTTPException, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from .db import Store, Conflict, Capacity, Refusal
-from .turns import target, selected_text, CAPTURE_PURPOSES
+from .turns import target, selected_text, CAPTURE_PURPOSES, undo_history
 from .words import MENUS, tokens, ALPHABETS, inspect_text, number, EN_COMMANDS
 from .language import guide, content_language, romanize
 
@@ -36,6 +36,7 @@ def create_app(path=None):
             "target": t,
             "selectedText": selected_text(d),
             "capturePurpose": CAPTURE_PURPOSES.get(d["mode"]),
+            "canUndo": bool(undo_history(d)),
             "deliveredReceipts": [
                 {k: r[k] for k in ["id", "receipt", "contentRevision", "createdAt"]}
                 for r in store.receipts_for_draft(d["id"])

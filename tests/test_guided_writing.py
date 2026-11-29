@@ -9,6 +9,8 @@ from server.words import number
 from test_turns import turn, approve
 from test_turns import done
 
+pytestmark = pytest.mark.readback_on
+
 
 def test_direct_workspace_is_anonymous_english_and_reused(tmp_path):
     c = TestClient(create_app(tmp_path / "db"))

@@ -1,9 +1,11 @@
 # Accessibility checks and limits
 
-The interface is designed around a question, one microphone control, a literal
-proposal and an explicit decision. Name and assignment-selection gates have been
-removed from the writing journey. Audio begins on request, and Escape stops both
-speech and recording without approving content.
+The interface is designed around a question, one microphone control, an editable
+literal draft and a separate final decision. Optional answer read-back adds a
+per-sentence listen/confirm step; it is off initially. Name and assignment-selection gates have been
+removed from the writing journey. Audio begins on request. Escape closes an open
+panel; outside a panel it stops speech and live recording without approving content
+or deleting an idle retained recording.
 
 Checks cover keyboard operation and focus order; screen-reader narration choice;
 visible labels, names and states; language tags; large text and high contrast;

@@ -12,7 +12,25 @@ PROMPTS = MENUS["prompts"]
 
 EN_COMMANDS = {
     "read_question": ["read question", "question please"],
-    "next_question": ["next question"],
+    "next_question": [
+        "next question",
+        "go to the next question",
+        "go to next question",
+        "move to the next question",
+    ],
+    "finish_answer": [
+        "i'm done",
+        "i am done",
+        "that's my answer",
+        "that is my answer",
+        "done with this question",
+        "finished my answer",
+        "done",
+        "finished",
+        "that's it",
+        "हो गया",
+        "मेरा जवाब हो गया",
+    ],
     "previous_question": ["previous question"],
     "choose_words": ["repair words", "choose words", "edit words"],
     "choose_sentence": ["choose sentence", "choose a sentence"],
@@ -21,7 +39,34 @@ EN_COMMANDS = {
     "inspect": ["inspect spelling", "read letters", "check spelling"],
     "delete": ["delete sentence"],
     "undo": ["undo", "undo last change"],
-    "submit": ["review assignment", "send to teacher", "submit assignment"],
+    "submit": [
+        "review assignment",
+        "review the assignment",
+        "review my assignment",
+        "review my answer",
+        "review my answers",
+        "review",
+        "review my work",
+        "रीव्यू असाइनमेंट",
+        "रिव्यू असाइनमेंट",
+        "असाइनमेंट रिव्यू करो",
+    ],
+    "send": [
+        "send to teacher",
+        "send a teacher",
+        "send my answer",
+        "send my answers",
+        "send this copy",
+        "submit now",
+        "submit assignment",
+        "send",
+        "submit",
+        "जमा करो",
+        "जवाब भेजो",
+        "टीचर को भेजो",
+        "teacher ko bhejo",
+        "jama karo",
+    ],
     "repeat": ["read again", "repeat"],
     "help": ["help"],
     "cancel": ["cancel", "cancel change"],
@@ -107,21 +152,32 @@ def number(s):
     return None
 
 
-def command(s, bare=False):
-    literal = normal(s).strip(' ,।.!?;:—-"“”')
-    m = re.match(r"^(?:कलम|क़लम|kalam)[\s,।:]+(.+)$", literal, re.I)
-    if not bare and not m:
-        return None
-    if m:
-        literal = m[1].strip()
-    s = comparison(literal)
+WAKE = r"^(?:कलम|क़लम|kalam|column|calm|कॉलम)[\s,।:;.!?]+(.+)$"
+
+
+def command_body(s):
+    literal = normal(s).strip(' ,।;:—-"“”')
+    m = re.match(WAKE, literal, re.I)
+    return (m[1].strip(), True) if m else (literal, False)
+
+
+def without_courtesy(s):
+    s = re.sub(
+        r"^(?:(?:can|could|would)\s+you[\s,]+)?(?:please[\s,]+)?", "", s, flags=re.I
+    )
+    s = re.sub(r"[,\s]+please[.!?।]*$", "", s, flags=re.I)
+    return re.sub(r"^yes[,\s]+(?=send\b)", "", s, flags=re.I).strip()
+
+
+def match_command(literal):
+    s = " ".join(comparison(literal).replace("’", "'").split())
     for action, aliases in EN_COMMANDS.items():
         if s in aliases:
             return action, None
     english_question = re.fullmatch(r"question (.+)", s)
     if english_question and number(english_question[1]):
         return "question", number(english_question[1])
-    english_replace = re.fullmatch(r"replace (.+?) with (.+)", literal, re.I)
+    english_replace = re.fullmatch(r"replace\s+(.+?)\s+with\s+(.+)", literal, re.I)
     if english_replace:
         return "one_replace", english_replace.groups()
     for item in MENUS["commands"]:
@@ -131,13 +187,52 @@ def command(s, bare=False):
     if m and number(m[1]) is not None:
         return ("question", number(m[1]))
     m = re.fullmatch(
-        r"(?:पिछले वाक्य में|pichhle vaakya mein) (.+?) (?:की जगह|ki jagah) (.+?) (?:लिखो|likho)",
+        r"(?:पिछले वाक्य में|pichhle vaakya mein) (.+?) (?:की जगह|ki jagah) (.+?) (?:लिखो|likho)[।.!?]*",
         literal,
         re.I,
     )
     if m:
         return ("one_replace", (m[1], m[2]))
     return None
+
+
+def command(s, bare=False):
+    literal, wake = command_body(s)
+    if not bare and not wake:
+        return None
+    # Exact registered aliases take priority (notably "question please"). Strip
+    # bounded politeness before dynamic arguments so it never enters a repair.
+    compared = " ".join(comparison(literal).replace("’", "'").split())
+    for action, aliases in EN_COMMANDS.items():
+        if compared in aliases:
+            return action, None
+    for item in MENUS["commands"]:
+        if compared in item["aliases"]:
+            return item["action"], None
+    return match_command(without_courtesy(literal))
+
+
+def dictation_literal(s):
+    m = re.fullmatch(
+        r"(?:dictate|write literally|उत्तर लिखो|jawab likho)\s+(.+)", normal(s), re.I
+    )
+    return m[1] if m else None
+
+
+def command_like(s):
+    """Reserve command starters after a wake, not every sentence about Kalam."""
+    body, wake = command_body(s)
+    if not wake:
+        return False
+    head = comparison(without_courtesy(body)).split(maxsplit=1)[0:1]
+    starters = {
+        alias.split()[0] for aliases in EN_COMMANDS.values() for alias in aliases
+    }
+    starters.update(
+        alias.split()[0] for item in MENUS["commands"] for alias in item["aliases"]
+    )
+    starters.update(["replace", "question", "prashn", "प्रश्न", "पिछले", "pichhle"])
+    return bool(head and head[0] in starters)
 
 
 def tokens(s):

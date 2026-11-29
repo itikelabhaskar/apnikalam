@@ -3,6 +3,7 @@ import * as disk from "./storage.js";
 import { newId } from "./ids.js";
 import { actionLabels, modeLabels, contextView } from "./workspace-view.js";
 import { wireStudentFeedback } from "./student-feedback.js";
+import { toggleHelp, closePanels, closeSettings } from "./panels.js";
 import { ui, setLanguage, loadLanguages, localize } from "./language.js";
 const $ = (id) => document.getElementById(id);
 let classroom,
@@ -23,6 +24,8 @@ const ownershipChannel =
     : null;
 let reviewBlocked = false; // Local audio ownership after a conflict, not draft state.
 let recognitionReady = false;
+let voiceSession = false;
+let dismissedReceipt = null;
 let healthTimer;
 let recoveringFrom = null;
 let stopping = false;
@@ -76,6 +79,7 @@ const audio = new AudioEngine((s) => {
       audio.gate ||
       captureRequests ||
       activeJob ||
+      audio.capturePromise ||
       record.audio ||
       draft?.proposal ||
       busy,
@@ -99,6 +103,7 @@ function notice(text = "") {
   $("notice").setAttribute("role", "status");
   $("notice").setAttribute("aria-live", sr() ? "polite" : "off");
   $("notice").textContent = ui(text);
+  $("notice-banner").hidden = !text;
   if (text) audio.cue("error");
   if (
     text &&
@@ -201,6 +206,18 @@ function modeText(mode) {
   return modeLabels[mode] || mode;
 }
 function lockControls() {
+  if ($("readback-enabled"))
+    $("readback-enabled").disabled = Boolean(
+      ownershipBlocked ||
+      busy ||
+      offline ||
+      captureRequests ||
+      activeJob ||
+      audio.capturePromise ||
+      record.audio ||
+      draft?.proposal ||
+      (draft && !["idle", "sentences"].includes(draft.mode)),
+    );
   $("sr-mode").disabled = Boolean(
     captureRequests || activeJob || audio.capturePromise || record.audio,
   );
@@ -265,6 +282,8 @@ function lockControls() {
       (command === "cancel" && !draft?.proposal && draft?.mode === "idle"),
     );
   }
+  const undoControl = document.querySelector('[data-command="undo"]');
+  if (undoControl) undoControl.hidden = !draft?.canUndo && !draft?.proposal;
 }
 function canAutoListen() {
   return (
@@ -277,7 +296,9 @@ function canAutoListen() {
     !captureRequests &&
     !audio.capturePromise &&
     !reviewBlocked &&
-    !ownershipBlocked
+    !ownershipBlocked &&
+    !$("settings-panel").open &&
+    voiceSession
   );
 }
 function literal(n, text) {
@@ -299,6 +320,7 @@ function render() {
   if (!draft) return;
   setLanguage(draft.language || "en");
   $("language").value = draft.language || "hi";
+  $("readback-enabled").checked = draft.readbackEnabled === true;
   $("language-summary").textContent = {
     en: "English",
     hi: "हिन्दी",
@@ -308,6 +330,8 @@ function render() {
   $("roman-hint").hidden = draft.language !== "hi-Latn";
   $("start").hidden = true;
   $("editor").hidden = false;
+  if ($("notice-banner").parentElement !== $("voice-notices"))
+    $("voice-notices").append($("notice-banner"));
   document.body.dataset.view = "editor";
   $("identity").textContent = draft.anonymous
     ? ui("Your writing space")
@@ -360,14 +384,20 @@ function render() {
     const article = node("article");
     const p = node("p");
     literal(p, s.text);
-    article.append(
-      node("small", ui("Sentence") + " " + (i + 1)),
-      p,
-      button(ui("Edit sentence") + " " + (i + 1), () =>
-        act("select_sentence", { sentenceId: s.id }),
-      ),
+    const heading = node("div", undefined, { class: "sentence-heading" });
+    const remove = button("×", () =>
+      act("remove_sentence", { sentenceId: s.id }),
     );
-    article.querySelector("button").dataset.focusKey = "sentence:" + s.id;
+    remove.setAttribute("aria-label", ui("Remove sentence") + " " + (i + 1));
+    remove.title = ui("Remove sentence") + " " + (i + 1);
+    remove.className = "close-control";
+    remove.dataset.focusKey = "remove:" + s.id;
+    heading.append(node("small", ui("Sentence") + " " + (i + 1)), remove);
+    const edit = button(ui("Edit sentence") + " " + (i + 1), () =>
+      act("select_sentence", { sentenceId: s.id }),
+    );
+    edit.dataset.focusKey = "sentence:" + s.id;
+    article.append(heading, p, edit);
     $("answers").append(article);
   }
   const p = draft.proposal;
@@ -380,7 +410,10 @@ function render() {
         replace: "Proposed repair - not yet saved",
         delete: "Review this deletion before confirming",
         undo: "Review this undo before confirming",
-      }[p.kind] || "Your sentence - listen before approving";
+      }[p.kind] ||
+      (draft.readbackEnabled
+        ? "Your sentence - listen before approving"
+        : "Review this sentence before keeping it");
     $("proposal-title").textContent = ui($("proposal-title").textContent);
     $("proposal-before").hidden = p.kind !== "replace";
     literal($("before-text"), p.before || "");
@@ -452,7 +485,7 @@ function render() {
       $("menu-options").append(control);
     }
   }
-  $("receipt").hidden = !draft.receipt;
+  $("receipt").hidden = !draft.receipt || dismissedReceipt === draft.receipt.id;
   if (draft.receipt) {
     $("receipt").textContent =
       "Sent to your teacher. Receipt " +
@@ -463,6 +496,15 @@ function render() {
     const link = node("a", "Open teacher inbox");
     link.href = "/teacher";
     $("receipt").append(node("br"), link);
+    const dismiss = button("×", () => {
+      dismissedReceipt = draft.receipt.id;
+      $("receipt").hidden = true;
+      $("answer-title").focus();
+    });
+    dismiss.id = "receipt-close";
+    dismiss.className = "close-control banner-close";
+    dismiss.setAttribute("aria-label", ui("Dismiss receipt message"));
+    $("receipt").append(dismiss);
   }
   $("mic").disabled =
     busy || offline || reviewBlocked || draft.mode === "reading_back";
@@ -509,7 +551,9 @@ function focusAfterTurn(origin, action) {
   if (document.activeElement === document.body && origin === document.body)
     return;
   let next;
-  if (action === "readback_done" && origin === $("read-done"))
+  if (draft.proposal?.kind === "submit" && action !== "readback_done")
+    next = $("proposal-title");
+  else if (action === "readback_done" && origin === $("read-done"))
     next = $("yes").disabled ? $("proposal-title") : $("yes");
   else if (
     ["text", "replace", "submit", "spell_done", "glossary_pick"].includes(
@@ -587,6 +631,13 @@ async function act(action, extra = {}, present = true) {
     record.state = draft;
     record.event = null;
     await persist();
+    if (
+      action === "resume" &&
+      !ownershipBlocked &&
+      !record.audio &&
+      draft.proposal?.replyNonce
+    )
+      reviewBlocked = false;
     if (stoppedAtStart === stopSerial) notice();
   } catch (e) {
     if (e.status === 422) {
@@ -714,7 +765,7 @@ async function openWorkspace() {
       $("restore").hidden = false;
       $("download-recovery").hidden = false;
       $("download-recording").hidden = !record.audio?.blob;
-      $("writing-settings").open = true;
+
       notice(
         "This workspace is missing from the server. Its local text, pending change and recording are preserved for download. Starting a new practice never replays them into another answer.",
       );
@@ -744,7 +795,7 @@ async function openWorkspace() {
     draft = record.state || (await api("/api/drafts/" + record.draftId));
     render();
     $("restore").hidden = false;
-    $("writing-settings").open = true;
+
     notice(
       "A recording or change is waiting on this device. Choose Resume previous work to recover it.",
     );
@@ -898,9 +949,11 @@ async function listen() {
   if (!purpose) throw new Error("Review the complete proposal first.");
   const binding = { purpose, nonce: draft.nonce, baseTurnSeq: draft.turnSeq };
   audio.unlock();
+  voiceSession = true;
   const blob = await captureFromMicrophone(purpose);
   if (epoch !== captureEpoch) return;
   if (!blob) {
+    voiceSession = false;
     if (purpose === "confirmation") {
       const p = draft.proposal;
       await act(
@@ -933,7 +986,8 @@ async function listen() {
     "Recording retained on this device. Recognising your words…";
   await processAudio(item);
 }
-async function stop() {
+async function stop({ cancelRetained = true } = {}) {
+  voiceSession = false;
   stopSerial++;
   clearInterval(processingTimer);
   processingTimer = null;
@@ -946,7 +1000,7 @@ async function stop() {
   for (const controller of captureControllers) controller.abort();
   audio.stop();
   audio.status("Stopped. Microphone off. Nothing was approved.");
-  const jobId = activeJob || record.audio?.jobId;
+  const jobId = activeJob || (cancelRetained ? record.audio?.jobId : null);
   activeJob = null;
   if (jobId && draft && !stopping) {
     stopping = true;
@@ -1145,6 +1199,7 @@ function setup() {
       )
         return;
       ownershipBlocked = true;
+      voiceSession = false;
       stopSerial++;
       captureEpoch++;
       playEpoch++;
@@ -1184,7 +1239,7 @@ function setup() {
       control.title = "Hindi command: कलम, " + c.label;
       const container = ["glossary", "spell"].includes(c.action)
         ? "repair-controls"
-        : ["choose_sentence", "delete", "undo", "help"].includes(c.action)
+        : ["choose_sentence", "delete", "help"].includes(c.action)
           ? "more-controls"
           : "edit-controls";
       $(container).append(control);
@@ -1203,6 +1258,42 @@ function setup() {
   }
   $("begin").onclick = () => run(bootstrap);
   $("restore").onclick = () => run(recover);
+  $("readback-enabled").onchange = () =>
+    run(async () => {
+      try {
+        await act(
+          "readback_setting",
+          { enabled: $("readback-enabled").checked },
+          false,
+        );
+      } finally {
+        $("readback-enabled").checked = draft?.readbackEnabled === true;
+      }
+    });
+  $("notice-close").onclick = () => {
+    notice();
+    ($("mic").disabled ? $("answer-title") : $("mic")).focus();
+  };
+  $("recovery-close").onclick = () => {
+    $("recovery-bar").hidden = true;
+    $("settings-toggle").focus();
+  };
+  $("resume-workspace").onclick = () => {
+    const needsRecovery = Boolean(
+      ownershipBlocked ||
+      record.audio ||
+      record.event ||
+      missingWork ||
+      linkedWork,
+    );
+    closeSettings(needsRecovery ? $("restore") : $("answer-title"));
+    if (needsRecovery) {
+      $("recovery-bar").hidden = false;
+      $("restore").hidden = false;
+      $("restore").focus();
+    } else $("answer-title").focus();
+  };
+
   $("download-recovery").onclick = () =>
     run(async () => {
       const copy = await disk.previousRecovery();
@@ -1380,11 +1471,12 @@ function setup() {
   window.addEventListener("keydown", (e) => {
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "m") {
       e.preventDefault();
-      if (!$("mic").disabled) run(listen);
+      if (!$("settings-panel").open && !$("mic").disabled) run(listen);
     }
-    const help = document.querySelector(".header-help");
+
     if (
       e.key === "?" &&
+      !document.querySelector("dialog[open]") &&
       !e.ctrlKey &&
       !e.altKey &&
       !e.metaKey &&
@@ -1393,12 +1485,12 @@ function setup() {
       )
     ) {
       e.preventDefault();
-      help.open = !help.open;
-      help.querySelector("summary").focus();
+      toggleHelp();
     }
     if (e.key === "Escape") {
-      help.open = false;
-      run(stop);
+      e.preventDefault();
+      if (closePanels()) return;
+      run(() => stop({ cancelRetained: false }));
     }
   });
   window.addEventListener("offline", async () => {
@@ -1409,6 +1501,7 @@ function setup() {
       if (response.ok) return;
     } catch {}
     offline = true;
+    voiceSession = false;
     audio.stop();
     lockControls();
     $("reconnect").hidden = false;

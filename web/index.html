@@ -4,9 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#1e3a2f" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
     <title>Apni Kalam - Your voice. Your words.</title>
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/panels.css" />
     <script type="module" src="/display-settings.js"></script>
     <script type="module" src="/app.js"></script>
   </head>
@@ -16,36 +17,76 @@
       <div class="top-inner">
         <a class="brand" href="/" aria-label="Apni Kalam, student workspace"
           ><span class="brand-mark" aria-hidden="true"
-            ><img src="/favicon.svg" alt="" /></span
+            ><img src="/favicon.svg?v=2" alt="" /></span
           ><span>Apni <em>Kalam</em></span></a
         >
         <nav class="role-nav" aria-label="Choose workspace">
           <a href="/" aria-current="page">Student</a
           ><a href="/teacher">Teacher</a>
         </nav>
-        <details class="header-help">
-          <summary aria-label="Help and keyboard shortcuts">
-            <span>Help &amp; keys</span> <kbd>?</kbd>
-          </summary>
-          <div>
-            <h2>Your words stay yours.</h2>
-            <p>
-              Speak one sentence, hear it back, inspect or repair words, then
-              approve. Review the whole assignment before sending it.
-            </p>
-            <p>
-              Say “Kalam, repair words” to correct a word, or “Kalam, review
-              assignment” when ready. In Hindi, say
-              <span lang="hi">“कलम, शब्द चुनो”</span> or
-              <span lang="hi">“कलम, जमा करो”</span>.
-            </p>
-            <p>
-              <kbd>Tab</kbd> move between controls. <kbd>Enter</kbd> choose.
-              <kbd>Alt + M</kbd> microphone. <kbd>Esc</kbd> stop audio and
-              recording. Nothing is approved by Stop.
-            </p>
+        <div class="header-actions">
+          <button
+            id="help-toggle"
+            class="header-control"
+            popovertarget="help-panel"
+            aria-controls="help-panel"
+            aria-expanded="false"
+          >
+            Help &amp; keys
+          </button>
+          <button
+            id="settings-toggle"
+            class="header-control"
+            aria-haspopup="dialog"
+            aria-controls="settings-panel"
+          >
+            Settings
+          </button>
+        </div>
+        <section
+          id="help-panel"
+          class="help-panel"
+          popover="auto"
+          role="dialog"
+          aria-labelledby="help-title"
+        >
+          <div class="panel-heading">
+            <h2 id="help-title">Help &amp; keys</h2>
+            <button
+              id="help-close"
+              class="close-control"
+              aria-label="Close help"
+            >
+              ×
+            </button>
           </div>
-        </details>
+          <h3>Your words stay yours.</h3>
+          <p>
+            Speak an answer, then say <strong>next question</strong> or
+            <strong>review assignment</strong>. “Kalam” is optional. Recognised
+            commands control the app instead of adding answer text.
+          </p>
+          <p>
+            Say <strong>repair words</strong> to correct a word, or
+            <strong>send to teacher</strong> after reviewing your copy. In
+            Hindi: <span lang="hi">समीक्षा करो</span> opens review, then
+            <span lang="hi">टीचर को भेजो</span> sends the reviewed copy.
+          </p>
+          <p>
+            <kbd>Tab</kbd> moves between controls. <kbd>Enter</kbd> chooses.
+            <kbd>Alt + M</kbd> starts/finishes recording. <kbd>Esc</kbd> closes
+            an open panel; otherwise it stops speech and recording.
+          </p>
+          <p>
+            To write words that sound like a command, say
+            <strong>dictate</strong> before the literal answer, for example
+            “dictate Kalam read books.”
+          </p>
+          <p>
+            Read-back confirmation is optional in Settings. Your teacher only
+            receives a copy after you choose to send it.
+          </p>
+        </section>
       </div>
     </header>
     <main id="workspace" tabindex="-1">
@@ -54,12 +95,24 @@
         <p>Your work opens here. No name or sign-up needed.</p>
         <button id="begin" hidden>Try opening my work again</button>
       </section>
-      <section class="workspace-settings" aria-label="Writing preferences">
-        <details id="writing-settings">
-          <summary>
-            Language &amp; accessibility
-            <span id="language-summary">English</span>
-          </summary>
+      <dialog
+        id="settings-panel"
+        class="settings-panel"
+        aria-labelledby="settings-title"
+      >
+        <div class="panel-heading">
+          <h2 id="settings-title" tabindex="-1" autofocus>Settings</h2>
+          <button
+            id="settings-close"
+            class="close-control"
+            aria-label="Close settings"
+          >
+            ×
+          </button>
+        </div>
+        <div class="settings-content">
+          <h3>Language &amp; accessibility</h3>
+          <p id="language-summary" class="fine">English</p>
           <div class="settings-grid">
             <div>
               <label for="language">Language and writing</label>
@@ -98,18 +151,41 @@
               </button>
             </div>
           </div>
+          <label class="check"
+            ><input id="readback-enabled" type="checkbox" /><span
+              >Read my answer back for confirmation<small
+                >Off: add speech to your editable draft without repeating it.
+                On: hear each answer and confirm before keeping it.</small
+              ></span
+            ></label
+          >
           <p class="fine">
-            A headset reduces microphone echo. Audio starts only when you ask.
-            Escape stops speech and recording.
+            A headset reduces echo. Finish or stop recording before changing
+            language or read-back settings.
           </p>
-        </details>
-      </section>
+          <section class="saved-work-settings">
+            <h3>Saved work</h3>
+            <p class="fine">
+              Your draft is kept on this device and the local server. Closing a
+              message does not delete it.
+            </p>
+            <button id="resume-workspace">Continue saved work</button>
+          </section>
+        </div>
+      </dialog>
       <section
         id="recovery-bar"
         class="recovery-bar"
         hidden
         aria-label="Continue saved work"
       >
+        <button
+          id="recovery-close"
+          class="close-control banner-close"
+          aria-label="Dismiss saved-work message"
+        >
+          ×
+        </button>
         <p>
           Your saved work is open. Continue here only when you want this tab to
           take over.
@@ -151,7 +227,8 @@
                 <span class="dot-label" id="mode-label">Ready</span>
               </div>
               <p class="fine answer-intro">
-                Speak a sentence. Check what was written. You decide what stays.
+                Speak your answer. Say “next question” to continue or “review
+                assignment” when ready.
               </p>
               <section class="transport" aria-label="Voice and recording">
                 <div class="row">
@@ -166,8 +243,10 @@
                   ><button id="resume-audio" hidden>Resume audio</button>
                 </div>
                 <p id="audio-status">
-                  Microphone off. A sentence is saved only after your approval.
+                  Microphone off. Your draft stays editable until you send a
+                  reviewed copy.
                 </p>
+                <div id="voice-notices"></div>
               </section>
               <div id="answers" class="answers" lang="en"></div>
               <p id="empty" class="empty-answer">
@@ -340,7 +419,16 @@
         Roman Hindi is a phonetic proposal. Check the letters with Inspect
         spelling and repair any spelling before approving.
       </p>
-      <p id="notice" lang="en" role="status"></p>
+      <div id="notice-banner" class="notice-banner" hidden>
+        <p id="notice" lang="en" role="status"></p>
+        <button
+          id="notice-close"
+          class="close-control"
+          aria-label="Dismiss message"
+        >
+          ×
+        </button>
+      </div>
       <div
         id="announcement"
         class="sr-only"
