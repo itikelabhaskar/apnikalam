@@ -196,3 +196,32 @@ def test_provider_wire_locks_verbatim_and_redacts_errors():
     with pytest.raises(VoiceError) as e:
         asyncio.run(v.token("en"))
     assert e.value.status == 429 and "never-display-this" not in str(e.value)
+
+
+def test_recording_can_be_stopped_even_if_google_key_is_disabled():
+    voice = VoiceStub()
+    c, d, _ = setup(voice)
+    token = session(c, d).json()
+    voice.enabled = False
+    stopped = c.delete("/api/drafts/" + d["id"] + "/audio/" + token["jobId"])
+    assert stopped.status_code == 200 and stopped.json()["status"] == "cancelled"
+    assert (
+        c.get("/api/drafts/" + d["id"] + "/audio/" + token["jobId"]).json()["status"]
+        == "cancelled"
+    )
+    assert turn(c, d, "text", text="Typing still works.").status_code == 200
+
+
+def test_project_budget_cannot_collide_with_a_browser_workspace():
+    import hashlib
+    from hosting.storage import BlobStorage
+
+    old_key = hashlib.sha256(b"apni-hosted-voice-budget-v1").hexdigest()
+    store = MemoryStorage()
+    c = TestClient(hosted_app(store, voice=VoiceStub()), raise_server_exceptions=False)
+    assert c.post("/api/host/session", json={"actor": old_key}).status_code == 200
+    d = c.post("/api/workspace", json={}).json()
+    assert session(c, d).status_code == 200
+    storage = BlobStorage("vercel_blob_rw_fictional_secret")
+    assert storage.key(VoiceBudget.KEY).startswith("system/")
+    assert VoiceBudget.KEY != old_key

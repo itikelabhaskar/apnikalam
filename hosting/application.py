@@ -217,7 +217,10 @@ class DurablePractice:
             or path.startswith(("/api/picker/", "/api/speech/"))
             or (re.search(r"/audio(?:/|$)", path) and method not in ["GET", "DELETE"])
         )
-        if speech_path and blocked_speech:
+        domain_job_operation = method in ["GET", "DELETE"] and re.fullmatch(
+            r"/api/drafts/[^/]+/audio/[^/]+", path
+        )
+        if speech_path and blocked_speech and not domain_job_operation:
             return await respond(
                 JSONResponse({"detail": VOICE_DETAIL}, status_code=503)
             )

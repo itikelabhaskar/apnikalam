@@ -5,6 +5,7 @@ import re
 import httpx
 
 MAX_IMAGE = 2 * 1024 * 1024
+VOICE_BUDGET_KEY = "system:voice-budget:v1"
 
 
 class WriteConflict(Exception):
@@ -23,6 +24,10 @@ class BlobStorage:
         self.transport = transport
 
     def key(self, actor):
+        if actor == VOICE_BUDGET_KEY:
+            if not re.fullmatch(r"[a-zA-Z0-9]+", self.store):
+                raise StorageUnavailable("Private storage is not configured")
+            return "system/voice-budget-v1.json"
         if not re.fullmatch(r"[a-f0-9]{64}", actor):
             raise ValueError("Invalid browser session")
         if not re.fullmatch(r"[a-zA-Z0-9]+", self.store):

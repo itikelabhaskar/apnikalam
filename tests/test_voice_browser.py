@@ -110,6 +110,28 @@ def test_failed_final_keeps_wav_and_reload_reconnect_requires_approval(tmp_path)
         browser.close()
 
 
+def test_disabled_voice_stops_retained_recording_and_unblocks_typing(tmp_path):
+    file = tmp_path / "input.wav"
+    clip(file)
+    voice = VoiceStub()
+    with live(voice) as base, sync_playwright() as p:
+        browser, page = start(p, base, file)
+        page.evaluate("window.failFinal=true")
+        page.locator("#mic").click()
+        expect(page.locator("#notice")).to_contain_text("disconnected", timeout=20000)
+        wait_record(page, lambda r: r and bool(r.get("audio")))
+        voice.enabled = False
+        page.reload()
+        expect(page.locator("#editor")).to_be_visible()
+        page.locator("#stop").click()
+        wait_record(page, lambda r: r and not r.get("audio"))
+        page.locator("#typed").evaluate("el=>el.open=true")
+        page.locator("#typed-text").fill("My typed answer still works.")
+        page.locator("#typed-submit").click()
+        expect(page.locator("#answers")).to_contain_text("My typed answer still works.")
+        browser.close()
+
+
 def test_stop_during_final_wait_never_applies_late_words(tmp_path):
     file = tmp_path / "input.wav"
     clip(file)

@@ -9,7 +9,7 @@ import os
 import time
 import wave
 import httpx
-from .storage import WriteConflict
+from .storage import WriteConflict, VOICE_BUDGET_KEY
 
 LIVE_MODEL = "gemini-3.5-transcribe-live"
 TTS_MODEL = "gemini-3.1-flash-tts-preview"
@@ -25,7 +25,7 @@ class VoiceError(Exception):
 class VoiceBudget:
     """One durable daily ceiling across instances and anonymous browser sessions."""
 
-    KEY = hashlib.sha256(b"apni-hosted-voice-budget-v1").hexdigest()
+    KEY = VOICE_BUDGET_KEY
 
     def __init__(self, storage, limits=None):
         self.storage = storage
