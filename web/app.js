@@ -1104,6 +1104,7 @@ async function recover() {
       const latest = await api("/api/drafts/" + draft.id);
       if (stoppedAtStart !== stopSerial) return;
       draft = latest;
+      record.state = latest;
       record.event = null;
       await persist();
     }

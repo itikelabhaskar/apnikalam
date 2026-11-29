@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.4.1
+
+After recovering a lost acknowledgement, the local recovery copy now receives the
+latest server text before its pending event is cleared. A Stop at that boundary
+therefore retains current text even when the following Resume never finishes.
+The server copy and frozen receipts are unchanged. A controller-function regression
+checks that exact interruption alongside the existing recorder/audio checks.
+
 ## 0.4.0
 
 Speech enters an editable draft without repeating each sentence. Optional
