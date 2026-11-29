@@ -5,6 +5,11 @@ import { actionLabels, modeLabels, contextView } from "./workspace-view.js";
 import { wireStudentFeedback } from "./student-feedback.js";
 import { toggleHelp, closePanels, closeSettings } from "./panels.js";
 import { ui, setLanguage, loadLanguages, localize } from "./language.js";
+import {
+  LiveTranscription,
+  restream,
+  uploadFinal,
+} from "./live-transcription.js";
 const $ = (id) => document.getElementById(id);
 let classroom,
   draft,
@@ -36,14 +41,44 @@ let setupDone = false;
 let missingWork = null;
 let linkedWork = null;
 const captureControllers = new Set();
-async function captureFromMicrophone(purpose) {
+const hostedStreams = new Set();
+const isHostedVoice = () =>
+  document.documentElement.dataset.hosted === "google";
+function livePreview(text = "") {
+  const output = $("live-transcript");
+  if (output) {
+    output.hidden = !text;
+    output.textContent = text ? "Still listening: " + text : "";
+  }
+}
+function cancelHosted() {
+  for (const stream of hostedStreams) stream.close();
+  hostedStreams.clear();
+  livePreview();
+}
+async function captureFromMicrophone(purpose, context) {
   const controller = new AbortController();
   captureControllers.add(controller);
   captureRequests = captureControllers.size;
   lockControls();
+  let stream;
   try {
-    return await Promise.race([
-      audio.capture(purpose),
+    if (isHostedVoice()) {
+      audio.status("Connecting live voice. Microphone is off.");
+      stream = await LiveTranscription.open(
+        context,
+        livePreview,
+        controller.signal,
+      );
+      hostedStreams.add(stream);
+      if (controller.signal.aborted)
+        throw new DOMException("Stopped", "AbortError");
+    }
+    const blob = await Promise.race([
+      audio.capture(
+        purpose,
+        stream ? (frame, rate) => stream.push(frame, rate) : null,
+      ),
       new Promise((_, reject) =>
         controller.signal.addEventListener(
           "abort",
@@ -52,6 +87,11 @@ async function captureFromMicrophone(purpose) {
         ),
       ),
     ]);
+    return { blob, stream };
+  } catch (e) {
+    stream?.close();
+    hostedStreams.delete(stream);
+    throw e;
   } finally {
     captureControllers.delete(controller);
     captureRequests = captureControllers.size;
@@ -77,12 +117,12 @@ const audio = new AudioEngine((s) => {
   if ($("language"))
     $("language").disabled = Boolean(
       audio.gate ||
-      captureRequests ||
-      activeJob ||
-      audio.capturePromise ||
-      record.audio ||
-      draft?.proposal ||
-      busy,
+        captureRequests ||
+        activeJob ||
+        audio.capturePromise ||
+        record.audio ||
+        draft?.proposal ||
+        busy,
     );
   if ($("voice-preview"))
     $("voice-preview").disabled =
@@ -215,14 +255,14 @@ function lockControls() {
   if ($("readback-enabled"))
     $("readback-enabled").disabled = Boolean(
       ownershipBlocked ||
-      busy ||
-      offline ||
-      captureRequests ||
-      activeJob ||
-      audio.capturePromise ||
-      record.audio ||
-      draft?.proposal ||
-      (draft && !["idle", "sentences"].includes(draft.mode)),
+        busy ||
+        offline ||
+        captureRequests ||
+        activeJob ||
+        audio.capturePromise ||
+        record.audio ||
+        draft?.proposal ||
+        (draft && !["idle", "sentences"].includes(draft.mode)),
     );
   $("sr-mode").disabled =
     hostedVoicePending ||
@@ -231,24 +271,24 @@ function lockControls() {
     );
   $("language").disabled = Boolean(
     ownershipBlocked ||
-    busy ||
-    offline ||
-    captureRequests ||
-    activeJob ||
-    audio.capturePromise ||
-    record.audio ||
-    draft?.proposal ||
-    (draft && !["idle", "sentences"].includes(draft.mode)),
+      busy ||
+      offline ||
+      captureRequests ||
+      activeJob ||
+      audio.capturePromise ||
+      record.audio ||
+      draft?.proposal ||
+      (draft && !["idle", "sentences"].includes(draft.mode)),
   );
   $("voice-preview").disabled =
     hostedVoicePending ||
     Boolean(
       ownershipBlocked ||
-      busy ||
-      captureRequests ||
-      activeJob ||
-      record.audio ||
-      audio.capturePromise,
+        busy ||
+        captureRequests ||
+        activeJob ||
+        record.audio ||
+        audio.capturePromise,
     );
   for (const b of document.querySelectorAll(
     "[data-action],#edit-controls button,#repair-controls button,#more-controls button,#menu-options button,#answers button,#question-list button,#text-form button,#range-form button,#feedback-list button",
@@ -288,8 +328,8 @@ function lockControls() {
       control.disabled = true;
     control.hidden = Boolean(
       (needsText && !draft?.target) ||
-      (needsSaved && (!draft?.sentences.length || draft.proposal)) ||
-      (command === "cancel" && !draft?.proposal && draft?.mode === "idle"),
+        (needsSaved && (!draft?.sentences.length || draft.proposal)) ||
+        (command === "cancel" && !draft?.proposal && draft?.mode === "idle"),
     );
   }
   const undoControl = document.querySelector('[data-command="undo"]');
@@ -845,17 +885,40 @@ async function processAudio(item, recovering = false) {
       if (e.status !== 409) throw e;
     }
     if (epoch !== captureEpoch) return;
-    if (!job || job.status === "interrupted")
-      job = await api("/api/drafts/" + item.draftId + "/audio/" + item.jobId, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "audio/wav",
-          "X-Purpose": item.binding.purpose,
-          "X-Nonce": item.binding.nonce,
-          "X-Turn-Seq": String(item.binding.baseTurnSeq),
-        },
-        body: item.blob,
-      });
+    if (!job || job.status === "interrupted") {
+      if (isHostedVoice()) {
+        if (!item.liveResult) {
+          const controller = new AbortController();
+          captureControllers.add(controller);
+          try {
+            item.liveResult = await restream(
+              item,
+              livePreview,
+              controller.signal,
+            );
+            if (epoch !== captureEpoch) return;
+            await persist();
+          } finally {
+            captureControllers.delete(controller);
+          }
+        }
+        if (epoch !== captureEpoch) return;
+        job = await uploadFinal(item, recovering);
+      } else
+        job = await api(
+          "/api/drafts/" + item.draftId + "/audio/" + item.jobId,
+          {
+            method: "PUT",
+            headers: {
+              "Content-Type": "audio/wav",
+              "X-Purpose": item.binding.purpose,
+              "X-Nonce": item.binding.nonce,
+              "X-Turn-Seq": String(item.binding.baseTurnSeq),
+            },
+            body: item.blob,
+          },
+        );
+    }
     for (
       let i = 0;
       ["queued", "running"].includes(job.status) && i < 160;
@@ -955,43 +1018,69 @@ async function listen() {
   const purpose = draft.capturePurpose;
   if (!purpose) throw new Error("Review the complete proposal first.");
   const binding = { purpose, nonce: draft.nonce, baseTurnSeq: draft.turnSeq };
+  const jobId = newId();
   audio.unlock();
   voiceSession = true;
-  const blob = await captureFromMicrophone(purpose);
-  if (epoch !== captureEpoch) return;
-  if (!blob) {
-    voiceSession = false;
-    if (purpose === "confirmation") {
-      const p = draft.proposal;
-      await act(
-        "confirm",
-        { proposalId: p.id, replyNonce: p.replyNonce, yes: null },
-        false,
-      );
-      if (!sr() && stoppedAtStart === stopSerial) {
-        await presentState();
-        return;
+  const { blob, stream } = await captureFromMicrophone(purpose, {
+    draftId: draft.id,
+    jobId,
+    binding,
+  });
+  try {
+    if (epoch !== captureEpoch) return;
+    if (!blob) {
+      voiceSession = false;
+      if (purpose === "confirmation") {
+        const p = draft.proposal;
+        await act(
+          "confirm",
+          { proposalId: p.id, replyNonce: p.replyNonce, yes: null },
+          false,
+        );
+        if (!sr() && stoppedAtStart === stopSerial) {
+          await presentState();
+          return;
+        }
       }
+      $("audio-status").textContent =
+        "No speech detected. Microphone off. Open the microphone to try again.";
+      await speakNotice(
+        "No speech detected. Microphone off. Open the microphone to try again.",
+      );
+      return;
+    }
+    const item = {
+      draftId: draft.id,
+      jobId,
+      binding,
+      blob,
+      ...(stream ? { ticketId: stream.token.ticketId } : {}),
+    };
+    record.audio = item;
+    try {
+      await persist();
+    } catch (e) {
+      if (e.name === "OutboxBusy" && record.audio === item) record.audio = null;
+      throw e;
+    }
+    if (epoch !== captureEpoch) return;
+    if (stream) {
+      item.liveResult = await stream.finish();
+      if (epoch !== captureEpoch) return;
+      await persist();
+      if (epoch !== captureEpoch) return;
     }
     $("audio-status").textContent =
-      "No speech detected. Microphone off. Open the microphone to try again.";
-    await speakNotice(
-      "No speech detected. Microphone off. Open the microphone to try again.",
-    );
-    return;
-  }
-  const item = { draftId: draft.id, jobId: newId(), binding, blob };
-  record.audio = item;
-  try {
-    await persist();
+      "Recording retained on this device. Recognising your words…";
+    await processAudio(item);
   } catch (e) {
-    if (e.name === "OutboxBusy" && record.audio === item) record.audio = null;
+    if (record.audio && epoch === captureEpoch) $("reconnect").hidden = false;
     throw e;
+  } finally {
+    stream?.close();
+    hostedStreams.delete(stream);
+    livePreview();
   }
-  if (epoch !== captureEpoch) return;
-  $("audio-status").textContent =
-    "Recording retained on this device. Recognising your words…";
-  await processAudio(item);
 }
 async function stop({ cancelRetained = true } = {}) {
   voiceSession = false;
@@ -1005,6 +1094,7 @@ async function stop({ cancelRetained = true } = {}) {
   captureEpoch++;
   playEpoch++;
   for (const controller of captureControllers) controller.abort();
+  cancelHosted();
   audio.stop();
   audio.status("Stopped. Microphone off. Nothing was approved.");
   const jobId = activeJob || (cancelRetained ? record.audio?.jobId : null);
@@ -1218,6 +1308,7 @@ function setup() {
       captureEpoch++;
       playEpoch++;
       for (const controller of captureControllers) controller.abort();
+      cancelHosted();
       clearInterval(processingTimer);
       processingTimer = null;
       activeJob = null;
@@ -1295,10 +1386,10 @@ function setup() {
   $("resume-workspace").onclick = () => {
     const needsRecovery = Boolean(
       ownershipBlocked ||
-      record.audio ||
-      record.event ||
-      missingWork ||
-      linkedWork,
+        record.audio ||
+        record.event ||
+        missingWork ||
+        linkedWork,
     );
     closeSettings(needsRecovery ? $("restore") : $("answer-title"));
     if (needsRecovery) {
@@ -1459,10 +1550,10 @@ function setup() {
       busy,
       capturing: Boolean(
         captureRequests ||
-        activeJob ||
-        record.audio ||
-        audio.capturePromise ||
-        audio.gate,
+          activeJob ||
+          record.audio ||
+          audio.capturePromise ||
+          audio.gate,
       ),
     }),
     playNote: async (note, draftId) => {

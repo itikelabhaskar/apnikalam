@@ -21,12 +21,12 @@ def wait_record(page, condition):
 
 
 @contextmanager
-def live():
+def live(voice=None):
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     sock.listen(128)
     server = uvicorn.Server(
-        uvicorn.Config(hosted_app(MemoryStorage()), log_level="error")
+        uvicorn.Config(hosted_app(MemoryStorage(),voice=voice), log_level="error")
     )
     thread = threading.Thread(target=lambda: server.run(sockets=[sock]), daemon=True)
     thread.start()
@@ -96,6 +96,7 @@ def test_browser_typed_repair_receipt_notes_export_and_isolation():
         assert csv.ok and "Plants use sunlight." in csv.text()
         another = browser.new_context().new_page()
         another.goto(base)
+        expect(another.locator('#editor')).to_be_visible()
         assert another.request.get(base + "/api/teacher/submissions").json() == []
         assert another.request.get(base + "/teacher/print/" + receipt["id"]).status in [
             404,

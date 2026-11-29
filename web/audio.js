@@ -98,7 +98,15 @@ export class AudioEngine {
   async play(url) {
     const token = ++this.playToken;
     this.gate = false;
-    const r = await fetch(url);
+    const target = new URL(url, location.origin);
+    const r =
+      target.pathname === "/api/notice"
+        ? await fetch("/api/host/speak", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: target.searchParams.get("text") }),
+          })
+        : await fetch(url);
     if (!r.ok)
       throw new Error(
         "Audio could not play. Try Listen again, or use your screen reader.",
@@ -128,7 +136,7 @@ export class AudioEngine {
     }
     this.cancelCapture();
   }
-  async capture(purpose) {
+  async capture(purpose, onFrame = null) {
     this.stop();
     const token = ++this.captureToken;
     if (
@@ -153,6 +161,7 @@ export class AudioEngine {
     this.reminded = false;
     this.purpose = purpose;
     this.gateFrom = this.ctx.currentTime;
+    this.onFrame = onFrame;
     this.gate = true;
     this.status("Microphone on. Speak now.");
     return await new Promise((resolve, reject) => {
@@ -172,6 +181,7 @@ export class AudioEngine {
   frame(frame, time = this.ctx?.currentTime) {
     if (!this.gate || (time !== undefined && time < this.gateFrom)) return;
     this.frames.push(frame);
+    this.onFrame?.(frame, this.ctx.sampleRate);
     this.sampleCount += frame.length;
     let energy = 0;
     for (const x of frame) energy += x * x;
@@ -197,6 +207,7 @@ export class AudioEngine {
   end() {
     if (!this.capturePromise) return;
     this.gate = false;
+    this.onFrame = null;
     clearInterval(this.timer);
     const p = this.capturePromise;
     this.capturePromise = null;
@@ -212,6 +223,7 @@ export class AudioEngine {
   }
   cancelCapture() {
     this.captureToken++;
+    this.onFrame = null;
     if (!this.capturePromise) return;
     this.gate = false;
     clearInterval(this.timer);

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-hosted="pending">
+<html lang="en" data-hosted="google">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -94,12 +94,13 @@
       <aside class="hosting-note" aria-label="Online practice availability">
         <strong>Online practice</strong>
         <p>
-          Voice is being connected. You can type, repair words and send a
-          reviewed copy to the teacher view in this browser.
+          Speak or type, repair your words, then send a reviewed copy to the
+          teacher view in this browser. Online voice uses Google.
         </p>
         <p class="fine">
-          Use fictional answers. Keep this browser’s site data to return to your
-          work.
+          Use fictional answers. Audio is sent to Google for transcription;
+          passages you listen to are sent for speech generation. Keep this
+          browser’s site data to return to your work.
         </p>
       </aside>
       <section id="start" class="loading-card" role="status">
@@ -259,6 +260,7 @@
                   reviewed copy.
                 </p>
                 <div id="voice-notices"></div>
+                <p id="live-transcript" class="fine" aria-live="off" hidden></p>
               </section>
               <div id="answers" class="answers" lang="en"></div>
               <p id="empty" class="empty-answer">
