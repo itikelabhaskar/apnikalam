@@ -1,0 +1,74 @@
+name: Bug report
+description: Report a reproducible website or local-app problem.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use fictional answers and one report per distinct problem. Include what you actually observed; no credentials or private pupil data.
+  - type: dropdown
+    id: target
+    attributes:
+      label: Where did this happen?
+      options:
+        - Live website (apnikalam.vercel.app)
+        - Local Docker app
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Device, operating system and browser/version
+      placeholder: Windows laptop, Windows 11, Chrome; or Pixel 7 Pro, Android, Chrome
+    validations:
+      required: true
+  - type: input
+    id: settings
+    attributes:
+      label: Language, read-back and accessibility settings
+      placeholder: English; answer read-back off; app voice; large text
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Impact
+      options:
+        - Cannot continue / lost or changed work / unintended approval
+        - A feature does not work
+        - Speech recognition or pronunciation problem
+        - Confusing interaction, accessibility or layout
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Choose ...
+        3. Say/type ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the exact error, whether it repeats, and approximate wait time.
+    validations:
+      required: true
+  - type: textarea
+    id: speech
+    attributes:
+      label: Speech details (if relevant)
+      placeholder: |
+        I said:
+        The app wrote/spoke:
+        I pressed Finish / waited for the pause:
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshot, short video, test time or local commit
+      description: Attach only fictional test content. For the website, include the URL and time; for local code, include the commit if known.

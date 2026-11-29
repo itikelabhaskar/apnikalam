@@ -8,6 +8,10 @@ spelling, and approve the copy a teacher receives. Answer read-back is optional.
 The app does not generate or grade answers. Roman Hindi offers an explicitly
 reviewable phonetic conversion of recognised Hindi; it never changes saved words.
 
+**Testing the app? Start with the [tester guide](docs/tester-guide.md).** It covers
+the live website, optional local setup and clear bug reports. The live site uses a
+separate hosting adapter; this repository contains the keyless Docker application.
+
 ## Start locally
 
 Install Docker with Linux containers, then run from this repository root:
