@@ -13,6 +13,12 @@ node tests/audio-boundary.mjs
 node tests/review-audio.mjs
 ```
 
+Run `npm ci --ignore-scripts` before browser tests; the test profile mounts the
+pinned development-only axe-core scanner. Automated WCAG A/AA checks cover the
+English, Hindi and Roman Hindi initial/proposal states, supplemented by keyboard,
+Stop, focus and 320px large-text reflow checks. They do not establish WCAG
+conformance or real screen-reader usability. See [accessibility](accessibility.md).
+
 For real-engine checks, wait until recognition and synthesis report ready in
 `/api/health`. The test image installs its pinned headless browser and dependencies.
 The normal default pytest markers exclude browser and real-speech cases; explicitly
@@ -23,12 +29,13 @@ browser capture/state with explicitly scripted recognition. Separate real-speech
 cases send generated audio through the actual decoder/model. These layers verify
 different things and must not be described as human or pupil trials.
 
-Coverage includes exact Hindi/Latin repair, delayed/stale responses, approval
+Coverage includes direct anonymous entry, language-bound recordings, English and
+Hindi commands, Roman phonetic proposals, exact Hindi/Latin repair, delayed/stale responses, approval
 replay, offline retained audio, keyboard focus, assignment versions, immutable
 teacher receipts, persistent display controls, receipt-bound notes and retry IDs,
 large-text narrow reflow, and authenticated formula-safe exports.
 
-Human checks still needed: fresh Hindi/code-mixed speech, actual command accuracy,
+Human checks still needed: fresh English/Hindi/code-mixed speech, actual command accuracy,
 read-back comprehension and echo, physical handset/TalkBack, and pupil/teacher task
 outcomes. Public read-speech results cannot replace these checks.
 

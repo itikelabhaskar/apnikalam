@@ -2,10 +2,11 @@
 
 **Your voice. Your words. Your decision.**
 
-A Hindi voice-led homework prototype for students who find typing difficult,
+A voice-led writing prototype for students who find typing difficult,
 including blind and low-vision learners. Speak an answer, hear the exact transcript,
 inspect or repair its spelling, and approve the copy a teacher receives.
-The app does not generate, translate, rewrite or grade answers.
+The app does not generate or grade answers. Roman Hindi offers an explicitly
+reviewable phonetic conversion of recognised Hindi; it never changes saved words.
 
 ## Start locally
 
@@ -19,15 +20,18 @@ Open **http://localhost:8080**. No `.env`, API key, paid service or GPU is requi
 Use `localhost` consistently: `127.0.0.1` has different browser storage.
 
 The main screen and typed workflow open while speech prepares. First startup
-downloads pinned public model files (about 1.62 GB for the default Turbo profile).
+downloads pinned public model files (about 1.62 GB for Turbo and 93.4 MB for the
+neural voices).
 Wait for speech readiness before using the microphone. The model cache and
 classroom database survive an ordinary stop/restart. First build/download needs
 internet; warmed-up local inference does not call an external transcription API.
 
-## Try the classroom
+## Try writing
 
-1. Select **Open my classroom**, a fictional student, then an assignment.
-2. Use **Start dictation** and speak Hindi, or choose **Type instead**.
+1. Open the app. A fictional science question is already ready; no name, roster
+   or assignment selection is required. You supply every answer.
+2. Use **Start dictation** and speak, or choose **Type instead**. In **Language &
+   accessibility**, choose English, Hindi in Devanagari, or Hindi in Roman letters.
 3. Listen to the literal read-back. Use **Repair words** to select a numbered word
    or phrase. Choose the teacher's exact spelling, spell by letter, or type a
    literal replacement. Review the proposed change before approving it.
@@ -35,11 +39,14 @@ internet; warmed-up local inference does not call an external transcription API.
 5. Open **Teacher**, sign in with the visible fictional-demo password `demo-kalam`,
    and open the matching receipt. Its answer and hash stay frozen after later edits.
 
-**Text size** and **High contrast** persist across student, teacher and receipt
+**Language & accessibility** contains text size, high contrast, voice preview
+and screen-reader controls. Display preferences persist across student, teacher and receipt
 screens. **Use screen reader** mutes app narration; deliberately choose
 **I've read it - enable reply** after reading. This action cannot detect whether
 assistive technology finished speaking. **Esc** stops playback/capture and never
-approves a change. Real handset and TalkBack usability still require human checks.
+approves a change. **Alt + M** starts/finishes recording. Real handset and TalkBack
+usability still require human checks. A reopened tab shows the saved question
+directly; **Continue writing here** deliberately transfers recording ownership.
 
 Teachers can add separate written feedback to a receipt. Students can select a
 submitted copy and read or hear its notes. A note never changes the answer it
@@ -70,15 +77,21 @@ address is not a secure microphone origin. A public deployment is not bundled.
 See [architecture](docs/architecture.md), [testing](docs/testing.md),
 [model experiments](docs/model-experiments.md), and
 [contribution policy](CONTRIBUTING.md).
+The [walkthrough](docs/walkthrough.md) covers the complete writing, repair and
+teacher-receipt journey. See [accessibility checks and limits](docs/accessibility.md).
 
 ## Prototype limits
 
-The roster is a fictional shared-device identity chooser, not pupil authentication.
+The browser workspace is anonymous, not pupil authentication. Existing classroom
+authoring APIs and older drafts remain compatible, without a student-picker screen.
 This is not a multi-school production system. Speech can misrecognize words or
 script; the read-back, repair and fresh approval are necessary. Browser and public-
 corpus checks do not establish recognition accuracy for pupils, human intelligibility,
 physical TalkBack performance or learning outcomes. A service-worker installation,
 continuous spoken interruption and automatic Sheets synchronization are not shipped.
+Roman Hindi spelling is phonetic and editable. Use **Inspect exact spelling**
+before approving uncertain words. Voices are local neural speech; unavailable
+voices show their state rather than switching to robotic audio.
 
 ## Licence
 

@@ -9,6 +9,8 @@ Original application/domain/UI code was created for this hackathon. No answer ge
 | Whisper large-v3-turbo, CTranslate2 conversion by Dropbox | MIT · https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/blob/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/README.md · https://github.com/openai/whisper |
 | Whisper small, CTranslate2 conversion by Systran | MIT · https://huggingface.co/Systran/faster-whisper-small/tree/536b0662742c02347bc0e980a01041f333bce120 · https://github.com/openai/whisper |
 | eSpeak NG, Debian package (invoked as a separate executable) | GPL-3.0-or-later · https://github.com/espeak-ng/espeak-ng · source https://sources.debian.org/src/espeak-ng/ |
+| Kokoro-82M v1.0, ONNX int8 conversion; English `af_heart` and Hindi `hf_alpha` voices | Apache-2.0 · [model card](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/blob/1939ad2a8e416c0acfeecc08a694d14ef25f2231/README.md) · [upstream licence](https://github.com/hexgrad/kokoro/blob/dfb907a02bba8152ca444717ca5d78747ccb4bec/LICENSE) · pins/hashes in [voice manifest](server/voice_manifest.json) |
+| axe-core (development checks only) | Mozilla Public License 2.0 · https://github.com/dequelabs/axe-core · pinned in package-lock.json |
 | Noto Sans Devanagari variable font | SIL Open Font License 1.1 · bundled licence [web/fonts/OFL.txt](web/fonts/OFL.txt) · https://github.com/google/fonts/tree/main/ofl/notosansdevanagari |
 | Lora variable Latin font | SIL Open Font License 1.1 · [bundled licence](web/fonts/lora-OFL.txt) · https://github.com/google/fonts/tree/main/ofl/lora |
 | DM Sans variable Latin font | SIL Open Font License 1.1 · [bundled licence](web/fonts/dm-sans-OFL.txt) · https://github.com/google/fonts/tree/main/ofl/dmsans |
