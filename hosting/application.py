@@ -7,12 +7,15 @@ import secrets
 import sqlite3
 import tempfile
 import zlib
+from contextlib import closing
 from http.cookies import SimpleCookie
 from pathlib import Path
 from urllib.parse import urlparse
 from fastapi import FastAPI
 from starlette.responses import JSONResponse, Response
 from .storage import BlobStorage, WriteConflict, StorageUnavailable, MAX_IMAGE
+from .google_voice import GoogleVoice, VoiceBudget
+from .voice_routes import attach_voice
 
 _bootstrap = tempfile.TemporaryDirectory(prefix="kalam-bootstrap-")
 os.environ["APNI_DB"] = str(Path(_bootstrap.name) / "seed.db")
@@ -44,7 +47,7 @@ def unpack(data):
 
 def snapshot(path, root):
     target = root / "snapshot.db"
-    with sqlite3.connect(path) as source, sqlite3.connect(target) as dest:
+    with closing(sqlite3.connect(path)) as source, closing(sqlite3.connect(target)) as dest:
         source.backup(dest)
     image = target.read_bytes()
     if len(image) > MAX_IMAGE:
@@ -55,13 +58,20 @@ def snapshot(path, root):
 
 
 class DurablePractice:
-    def __init__(self, storage):
+    def __init__(self, storage, voice=None):
         self.storage = storage
+        self.voice = voice or GoogleVoice()
+        self.budget = VoiceBudget(storage)
         self.static = create_app(Path(_bootstrap.name) / (secrets.token_hex(8) + ".db"))
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.static(scope, receive, send)
+        original_send = send
+        async def send(message):
+            if message['type'] == 'http.response.start':
+                message = {**message, 'headers': [(k,v) for k,v in message['headers'] if k.lower() != b'content-security-policy'] + [(b'content-security-policy', b"default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; media-src 'self' blob:; connect-src 'self' wss://generativelanguage.googleapis.com; worker-src 'self'; img-src 'self' data:; frame-ancestors 'none'")]}
+            await original_send(message)
         headers = dict(scope["headers"])
         cookies = SimpleCookie()
         try:
@@ -78,6 +88,7 @@ class DurablePractice:
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["Referrer-Policy"] = "same-origin"
+            response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; media-src 'self' blob:; connect-src 'self' wss://generativelanguage.googleapis.com; worker-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
             if establish_cookie:
                 response.set_cookie(
                     COOKIE,
@@ -135,30 +146,35 @@ class DurablePractice:
             if fresh_cookie:
                 actor = candidate
                 establish_cookie = True
-            return await respond(JSONResponse({"ready": True, "actor": actor}))
+            return await respond(JSONResponse({"ready": True, "actor": actor, 'voiceReady': self.voice.enabled}))
         if path == "/api/health":
+            state = 'ready' if self.voice.enabled else 'unconfigured'
             return await respond(
                 JSONResponse(
                     {
                         "web": "ready",
                         "database": "private snapshot storage",
                         "recognition": {
-                            "state": "unconfigured",
-                            "detail": VOICE_DETAIL,
+                            "state": state,
+                            "provider": "Google Live",
+                            "model": "gemini-3.5-transcribe-live",
+                            "detail": "Online speech uses Google. Use fictional practice answers." if self.voice.enabled else VOICE_DETAIL,
                         },
                         "synthesis": {
-                            "state": "unconfigured",
-                            "detail": VOICE_DETAIL,
+                            "state": state,
+                            "detail": "Natural Google voice" if self.voice.enabled else VOICE_DETAIL,
                             "languages": {
-                                lang: {"state": "unconfigured"} for lang in ["en", "hi"]
+                                lang: {"state": state} for lang in ["en", "hi"]
                             },
                         },
                     }
                 )
             )
-        if path.startswith(
-            ("/api/read/", "/api/notice", "/api/speech/", "/api/picker/read")
-        ) or re.search(r"/audio(?:/|$)", path):
+        if path == '/api/notice' and self.voice.enabled:
+            return await respond(JSONResponse({'detail': 'Use POST /api/host/speak'}, status_code=405))
+        speech_path = path.startswith(("/api/read/", "/api/notice", "/api/speech/", "/api/picker/read", '/api/host/live-', '/api/host/speak')) or re.search(r"/audio(?:/|$)", path)
+        blocked_speech = not self.voice.enabled or path.startswith(('/api/picker/', '/api/speech/')) or (re.search(r'/audio(?:/|$)', path) and method not in ['GET', 'DELETE'])
+        if speech_path and blocked_speech:
             return await respond(
                 JSONResponse({"detail": VOICE_DETAIL}, status_code=503)
             )
@@ -185,7 +201,7 @@ class DurablePractice:
             if message["type"] == "http.disconnect":
                 return
             body.extend(message.get("body", b""))
-            if len(body) > MAX_BODY:
+            if len(body) > (4 * 1024 * 1024 if path == '/api/host/live-result' else MAX_BODY):
                 return await respond(
                     JSONResponse(
                         {"detail": "Use a shorter practice request"}, status_code=413
@@ -210,6 +226,8 @@ class DurablePractice:
                 if stored is not None:
                     db.write_bytes(unpack(stored))
                 local = create_app(db)
+                if self.voice.enabled:
+                    attach_voice(local, self.voice, self.budget, actor)
                 messages = []
 
                 async def collect(message):
@@ -240,7 +258,7 @@ class DurablePractice:
             return await respond(JSONResponse({"detail": detail}, status_code=503))
 
 
-def hosted_app(storage=None):
+def hosted_app(storage=None, voice=None):
     outer = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    outer.mount("/", DurablePractice(storage or BlobStorage()))
+    outer.mount("/", DurablePractice(storage or BlobStorage(), voice))
     return outer
