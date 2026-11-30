@@ -193,6 +193,7 @@ export function setupVoiceChoices(audio, onChange) {
   }
   output.onchange = () => {
     audio.voiceChoice = output.value;
+    audio.cloudLimited = false;
     try {
       localStorage.setItem("apni-voice-output", output.value);
     } catch {}

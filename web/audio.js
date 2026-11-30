@@ -8,6 +8,7 @@ export class AudioEngine {
     this.frames = [];
     this.capturePromise = null;
     this.browserVoice = new BrowserVoice();
+    this.cloudLimited = false;
     this.voiceChoice = "cloud";
     try {
       this.voiceChoice = localStorage.getItem("apni-voice-output") || "cloud";
@@ -104,31 +105,36 @@ export class AudioEngine {
     this.stop();
     this.cue("error");
   }
+  async playDevice(target, passage, token) {
+    if (token !== this.playToken)
+      throw new DOMException("Stopped", "AbortError");
+    const text = passage?.text || target.searchParams.get("text");
+    if (!text)
+      throw new Error(
+        "This passage is unavailable for browser read-aloud. Read it with your screen reader.",
+      );
+    const language =
+      passage?.language || (/[\u0900-\u097f]/.test(text) ? "hi" : "en");
+    const preferred =
+      this.voicePreferences?.[language?.startsWith("hi") ? "hi" : "en"] ??
+      browserVoicePreference(language);
+    const source = this.browserVoice.start(text, language, preferred);
+    this.source = source;
+    try {
+      await source.finished;
+    } finally {
+      if (this.source === source) this.source = null;
+    }
+    if (token !== this.playToken)
+      throw new DOMException("Stopped", "AbortError");
+  }
   async play(url, passage = null) {
     const token = ++this.playToken;
     this.gate = false;
     try {
       const target = new URL(url, location.origin);
-      if (this.usesBrowserVoice()) {
-        const text = passage?.text || target.searchParams.get("text");
-        if (!text)
-          throw new Error(
-            "This passage is unavailable for browser read-aloud. Read it with your screen reader.",
-          );
-        const language =
-          passage?.language || (/[\u0900-\u097f]/.test(text) ? "hi" : "en");
-        const preferred =
-          this.voicePreferences?.[language?.startsWith("hi") ? "hi" : "en"] ??
-          browserVoicePreference(language);
-        const source = this.browserVoice.start(text, language, preferred);
-        this.source = source;
-        try {
-          await source.finished;
-        } finally {
-          if (this.source === source) this.source = null;
-        }
-        return;
-      }
+      if (this.usesBrowserVoice() || this.cloudLimited)
+        return await this.playDevice(target, passage, token);
       const r =
         target.pathname === "/api/notice"
           ? await fetch("/api/host/speak", {
@@ -153,6 +159,17 @@ export class AudioEngine {
         } catch {}
         if (token !== this.playToken)
           throw new DOMException("Stopped", "AbortError");
+        if (
+          r.status === 429 &&
+          this.browserVoice.available &&
+          (passage?.text || target.searchParams.get("text"))
+        ) {
+          this.cloudLimited = true;
+          this.status(
+            "Using your device voice for read-aloud. Microphone off.",
+          );
+          return await this.playDevice(target, passage, token);
+        }
         throw Object.assign(new Error(message), { status: r.status });
       }
       const b = await r.arrayBuffer();
