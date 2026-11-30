@@ -180,8 +180,8 @@ class DurablePractice:
                         "database": "private snapshot storage",
                         "recognition": {
                             "state": state,
-                            "provider": "Google Live",
-                            "model": "gemini-3.5-transcribe-live",
+                            "provider": "Online voice",
+                            "model": "Online speech recognition",
                             "detail": "Voice input is ready."
                             if self.voice.enabled
                             else VOICE_DETAIL,

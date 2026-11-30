@@ -139,7 +139,8 @@ def test_read_routes_speak_native_source_and_no_key_reaches_browser():
     c, d, _ = setup(voice)
     h = c.get("/api/health").json()
     assert h["recognition"]["state"] == "ready"
-    assert h["recognition"]["provider"] == "Google Live"
+    assert h["recognition"]["provider"] == "Online voice"
+    assert h["recognition"]["model"] == "Online speech recognition"
     assert (
         "wss://generativelanguage.googleapis.com"
         in c.get("/").headers["content-security-policy"]
