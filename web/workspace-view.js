@@ -15,6 +15,8 @@ export const actionLabels = {
   read_question: "Listen to question",
   previous_question: "Previous question",
   next_question: "Next question",
+  page_next: "Next page",
+  page_previous: "Previous page",
   switch: "Switch student or assignment",
 };
 
