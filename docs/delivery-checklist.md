@@ -1,15 +1,29 @@
 # Release and submission checklist
 
-This is a local release candidate. Publication and submission are separate actions.
+This is a prototype release. Publication and submission are separate actions.
+Requirements rechecked against the organiser's
+[dashboard](https://hackos.scaler.com/wispr/dashboard.html) on 30 November 2026.
 
 - Root `docker-compose.yml` publishes the actual app port.
 - Main screen starts without `.env` or secret keys; optional variables are documented.
 - Runtime, tests and third-party notices are included; models/downloads/private data are not.
-- Before publication, verify the public repository from a fresh download on another machine.
+- Make the GitHub repository public before submitting. Keep it public through
+  Round 3 if shortlisted, otherwise at least until Round 2 results.
+- Before submission, verify a fresh download starts on another machine.
 - Record a public or unlisted YouTube demo of the real working flow, at most three minutes.
 - Produce a text-readable PDF covering the problem/solution, users and potential
-  reach, dependencies and cost/availability risks, and launch plan.
+  reach, dependencies and cost/availability risks, and launch plan. Keep it within
+  30 pages and below 10,000,000 bytes; key claims must appear as text.
 - Review the final links, PDF and actual team home state before the single submission.
-- A working live link is optional; do not claim hosting until it is reachable and checked.
+- A working live link is optional. If supplied, it must be public, show the same
+  prototype and remain reachable during evaluation. Explain the local and hosted
+  speech-provider difference consistently across the README, deck and video.
+- Submit once by 30 November, 11:59 pm IST. A saved platform draft auto-submits
+  at the deadline; saving one is a separate deliberate action.
 
 The final recorded demo and PDF are not manufactured by this source release.
+
+The current FAQ assesses problem urgency and reach, the plan to reach users,
+voice as the main input, the working build and original code, and consistency
+across the submitted materials. It publishes no numeric weights. Future features
+must be described as plans rather than demonstrated capabilities.
