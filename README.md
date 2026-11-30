@@ -98,6 +98,10 @@ The prototype uses Turbo while we develop and test the smaller model. Our
 [experiment report](docs/model-experiments.md) documents the completed training,
 benchmark setup and results, with reproducible [training tools](training/README.md).
 
+[Classroom research tools](docs/classroom-roadmap.md) also score paired transcripts
+for lesson terms and misleading context, and prepare explicitly consented
+correction candidates for audio review. They run on CPU without model downloads.
+
 ## Where we want to take it
 
 - **Start with one teacher and one school.** Approach a Hindi-medium school or an

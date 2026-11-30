@@ -1,0 +1,27 @@
+{
+  "dataset_kind": "synthetic_contract_examples",
+  "cases": [
+    {
+      "id": "lesson-term",
+      "reference": "Plants use photosynthesis",
+      "baseline": "Plants use photo synthesis",
+      "contextual": "Plants use photosynthesis",
+      "expected_terms": ["photosynthesis"],
+      "distractors": ["photograph"]
+    },
+    {
+      "id": "hindi-spelling",
+      "reference": "पौधों को प्रकाश चाहिए",
+      "baseline": "पौधों को प्रकास चाहिए",
+      "contextual": "पौधों को प्रकाश चाहिए",
+      "expected_terms": ["प्रकाश"]
+    },
+    {
+      "id": "wrong-context",
+      "reference": "Open a new page",
+      "baseline": "Open a new page",
+      "contextual": "Open a new Paige",
+      "distractors": ["Paige"]
+    }
+  ]
+}
