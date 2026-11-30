@@ -11,8 +11,7 @@ accept the collaborator invitation for
 Then open the [repository](https://github.com/itikelabhaskar/apnikalam). If it shows
 404, check the signed-in account and accept the invitation first.
 
-The default working branch is `feat/guided-writing`. It contains the current local
-application; there is no need to switch to `main`.
+The default branch is `main`. It contains the current application and setup guide.
 
 ## 2. Test the website without installing anything
 
@@ -159,7 +158,7 @@ Then report spelling/recognition errors, confusing prompts and layout polish.
 
 Create a branch such as `fix/question-playback`, follow
 [CONTRIBUTING.md](../CONTRIBUTING.md), and run the relevant
-[checks](testing.md). Open a pull request against **`feat/guided-writing`** and
+[checks](testing.md). Open a pull request against **`main`** and
 include reproduction steps and actual verification. Check your local Git author
 name/email before committing; use your own identity. Avoid pushing directly to the
 shared working branch.

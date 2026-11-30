@@ -4,6 +4,9 @@ Keep changes small, named for the behavior they change, and covered by an
 appropriate check. Commit subjects should describe the change in plain language.
 Keep related changes together and use clear, imperative commit subjects.
 
+`main` is the default release branch. Create a focused branch for each change and
+open pull requests against `main` after running the relevant checks.
+
 ## File placement
 
 - Runtime Python belongs in `server/`; browser code in `web/`.

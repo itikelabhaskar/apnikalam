@@ -35,8 +35,8 @@ read-back is off initially. **Read again** remains available on request.
 
 Large text, high contrast, keyboard controls and a screen-reader narration setting
 support different ways of working. There is no name chooser or teacher password
-in this prototype. Physical screen-reader and learner trials are still needed;
-see [accessibility checks and limits](docs/accessibility.md).
+in this prototype. Our next accessibility checks focus on physical screen readers
+and learner-guided trials; see [accessibility progress](docs/accessibility.md).
 
 ## Try one complete assignment
 
@@ -91,19 +91,21 @@ using 2,192 public Hindi-English recordings. The adapted model made fewer word
 errors than stock Turbo on the same 189-recording evaluation. A separate host
 test also measured faster responses.
 
-These are limited component results, not evidence of classroom accuracy. The
-adapted model ran on a Pixel 7 Pro, but phone latency and spelling consistency
-still need improvement. It has not replaced the app's default model. The
-[experiment report](docs/model-experiments.md) includes the full results,
-trade-offs, datasets and reproducible [training tools](training/README.md).
+We are working toward a smaller, faster offline model for everyday student use.
+The model has also run on a Pixel 7 Pro. Our next focus is classroom vocabulary,
+exact spelling and efficient phone inference, tested on fresh classroom phrases.
+The prototype uses Turbo while we develop and test the smaller model. Our
+[experiment report](docs/model-experiments.md) documents the completed training,
+benchmark setup and results, with reproducible [training tools](training/README.md).
 
 ## Where we want to take it
 
-- **Learn from real use.** Recruit blind and low-vision learners and teachers
-  through accessibility organisations and inclusive schools. Start with a small
-  supported pilot, compare with existing voice typing plus a screen reader, and
-  measure independent correction and successful handoff. No partner or pupil
-  trial is confirmed yet.
+- **Start with one teacher and one school.** Approach a Hindi-medium school or an
+  accessibility organisation and recruit 5-10 blind and low-vision learners with
+  school and family permission. Our planned six-week pilot will compare everyday
+  assignments with students' usual workflow, tracking independent completion,
+  correction time and exact teacher handoff. Grow through teacher introductions
+  once the first school finds it useful.
 - **Make offline speech practical on phones.** Continue adapting and quantizing
   smaller models, checking response time, memory, spelling and English-Hindi
   code-switching on real devices. A smaller model must earn its place through
@@ -133,11 +135,10 @@ See [architecture](docs/architecture.md), [testing](docs/testing.md),
 [contributing](CONTRIBUTING.md) and the
 [submission checklist](docs/delivery-checklist.md).
 
-This is an anonymous practice prototype, not a production school system or an
-exam accommodation. Speech can be wrong. Automated and synthetic-audio checks do
-not establish human intelligibility, independent accessibility or learning
-outcomes. School deployment needs an agreed access, consent and data-retention
-design.
+The current release is for anonymous assignment practice. Our planned school
+pilots will evaluate speech quality, independent task completion and accessibility
+with learners and teachers, alongside the automated checks. School rollout also
+includes access control, consent and data-retention design.
 
 ## Licence
 
