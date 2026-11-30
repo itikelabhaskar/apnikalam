@@ -78,7 +78,7 @@ trusted HTTPS. Use `localhost` consistently because `127.0.0.1` has separate
 browser storage.
 
 The **website** demonstrates the same writing workflow using a separate hosting
-adapter and Google speech services. Those services need internet and have quota
+adapter and hosted speech services. Hosted speech needs internet and has quota
 and availability limits. Settings also offers a selectable browser/device voice
 for read-aloud; available languages and quality depend on the device. Hosting
 code and credentials are not included in this repository. The Docker version is
