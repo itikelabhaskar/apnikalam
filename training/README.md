@@ -29,3 +29,8 @@ for reviewed gold text.
 cpu_benchmark.py evaluates an exported artifact; compare.py checks paired identity
 before comparison; metrics.py preserves script-sensitive scoring. Training is
 optional research tooling, not a claim that an adapted model is the shipped default.
+
+CPU-only classroom research tools do not require those training dependencies:
+`context_eval.py` scores paired transcripts for lesson terms and misleading
+context; `correction_candidates.py` prepares explicitly consented recognition
+repairs for audio review. See [the contracts, examples and roadmap](../docs/classroom-roadmap.md).
