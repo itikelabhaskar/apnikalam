@@ -112,7 +112,7 @@ def question_speech(d, q=None):
 
 def literal_speech(d, text, raw=None):
     if isinstance(raw, str):
-        raw = dictation_literal(raw) or raw
+        raw = normal(dictation_literal(raw) or raw)
     if (
         language(d) == "hi-Latn"
         and isinstance(raw, str)
@@ -866,7 +866,14 @@ def reduce(d, e):
         elif d["mode"] in ["words", "sentences", "glossary", "spelling"]:
             menu_speech(d)
         else:
-            say(d, require_target(d)["text"] if target(d) else question_speech(d))
+            current = target(d)
+            if current:
+                saved = next(
+                    (s for s in d["sentences"] if s["id"] == current["id"]), {}
+                )
+                say(d, literal_speech(d, current["text"], saved.get("pronunciation")))
+            else:
+                say(d, question_speech(d))
     elif a == "help":
         from .words import EN_COMMANDS
 

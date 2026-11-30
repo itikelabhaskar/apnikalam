@@ -10,6 +10,7 @@ import {
   restream,
   uploadFinal,
 } from "./live-transcription.js";
+import { setupVoiceChoices } from "./browser-voice.js";
 const $ = (id) => document.getElementById(id);
 let classroom,
   draft,
@@ -248,10 +249,23 @@ function modeText(mode) {
   return modeLabels[mode] || mode;
 }
 function lockControls() {
+  for (const id of ["voice-output", "browser-voice-en", "browser-voice-hi"]) {
+    const control = $(id);
+    if (control)
+      control.disabled = Boolean(
+        ownershipBlocked ||
+          busy ||
+          captureRequests ||
+          activeJob ||
+          record.audio ||
+          audio.capturePromise,
+      );
+  }
   if (document.documentElement.dataset.hosted === "pending")
     $("mic").textContent = "Voice connection pending";
   const hostedVoicePending =
-    document.documentElement.dataset.hosted === "pending";
+    document.documentElement.dataset.hosted === "pending" &&
+    !audio.usesBrowserVoice();
   if ($("readback-enabled"))
     $("readback-enabled").disabled = Boolean(
       ownershipBlocked ||
@@ -620,7 +634,8 @@ function focusAfterTurn(origin, action) {
 }
 async function act(action, extra = {}, present = true) {
   const explicitPlayback =
-    document.documentElement.dataset.hosted !== "pending" &&
+    (document.documentElement.dataset.hosted !== "pending" ||
+      audio.usesBrowserVoice()) &&
     ["read_question", "repeat", "help", "inspect"].includes(action);
   const stoppedAtStart = stopSerial;
   if (ownershipBlocked || busy || offline)
@@ -738,7 +753,10 @@ async function presentState(
     for (; segmentIndex < draft.speech.length; segmentIndex++) {
       const segment = draft.speech[segmentIndex];
       $("audio-status").textContent = ui("Reading aloud. Microphone off.");
-      await audio.play("/api/read/" + draft.id + "/" + segment.id);
+      await audio.play("/api/read/" + draft.id + "/" + segment.id, {
+        text: segment.spokenText || segment.text,
+        language: segment.language,
+      });
       if (epoch !== playEpoch) return;
     }
     await audio.guard();
@@ -771,6 +789,9 @@ async function presentState(
         "Read-aloud is unavailable. Microphone off. Try Listen again or use your screen reader.",
       );
       notice(e.message);
+      $("notice").setAttribute("aria-live", "polite");
+      $("use-browser-voice").hidden =
+        !audio.browserVoice.available || audio.usesBrowserVoice();
       $("use-reader").hidden = !draft?.proposal;
     }
   }
@@ -1282,8 +1303,9 @@ async function health() {
     if (s === "ready" && voice.state === "ready") next = 15000;
     if (s === "unconfigured") {
       next = 60000;
-      $("audio-status").textContent =
-        "Online voice is not connected yet. Type below or use your screen reader.";
+      $("audio-status").textContent = audio.usesBrowserVoice()
+        ? "Browser read-aloud selected. Online transcription is unavailable; type your answer."
+        : "Online voice is not connected yet. Type below or use your screen reader.";
       $("health-label").textContent = "Online voice is not connected yet";
     }
   } catch {
@@ -1298,6 +1320,26 @@ async function health() {
   }
 }
 function setup() {
+  setupVoiceChoices(audio, () => {
+    if (audio.gate || captureRequests || activeJob || record.audio) return;
+    voiceSession = false;
+    playEpoch++;
+    audio.stop();
+    notice();
+    $("use-browser-voice").hidden = true;
+    audio.status(
+      "Voice choice changed. Choose Listen to voice to preview it. Microphone off.",
+    );
+  });
+  $("use-browser-voice").onclick = () =>
+    run(async () => {
+      if (audio.gate || captureRequests || activeJob || record.audio) return;
+      const choice = $("voice-output");
+      choice.value = "browser";
+      choice.dispatchEvent(new Event("change"));
+      audio.unlock();
+      await presentState(0, false, true);
+    });
   if (ownershipChannel)
     ownershipChannel.onmessage = ({ data }) => {
       if (
@@ -1575,6 +1617,7 @@ function setup() {
           "/feedback/" +
           encodeURIComponent(note.id) +
           "/audio",
+        { text: note.text },
       );
     },
   });

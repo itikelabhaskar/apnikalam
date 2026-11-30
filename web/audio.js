@@ -1,3 +1,4 @@
+import { BrowserVoice, browserVoicePreference } from "./browser-voice.js";
 export class AudioEngine {
   constructor(status) {
     this.status = status;
@@ -6,6 +7,14 @@ export class AudioEngine {
     this.captureToken = 0;
     this.frames = [];
     this.capturePromise = null;
+    this.browserVoice = new BrowserVoice();
+    this.voiceChoice = "cloud";
+    try {
+      this.voiceChoice = localStorage.getItem("apni-voice-output") || "cloud";
+    } catch {}
+  }
+  usesBrowserVoice() {
+    return this.voiceChoice === "browser";
   }
   unlock() {
     if (!this.ctx) this.ctx = new AudioContext();
@@ -95,11 +104,31 @@ export class AudioEngine {
     this.stop();
     this.cue("error");
   }
-  async play(url) {
+  async play(url, passage = null) {
     const token = ++this.playToken;
     this.gate = false;
     try {
       const target = new URL(url, location.origin);
+      if (this.usesBrowserVoice()) {
+        const text = passage?.text || target.searchParams.get("text");
+        if (!text)
+          throw new Error(
+            "This passage is unavailable for browser read-aloud. Read it with your screen reader.",
+          );
+        const language =
+          passage?.language || (/[\u0900-\u097f]/.test(text) ? "hi" : "en");
+        const preferred =
+          this.voicePreferences?.[language?.startsWith("hi") ? "hi" : "en"] ??
+          browserVoicePreference(language);
+        const source = this.browserVoice.start(text, language, preferred);
+        this.source = source;
+        try {
+          await source.finished;
+        } finally {
+          if (this.source === source) this.source = null;
+        }
+        return;
+      }
       const r =
         target.pathname === "/api/notice"
           ? await fetch("/api/host/speak", {
@@ -152,6 +181,7 @@ export class AudioEngine {
   }
   stop() {
     this.playToken++;
+    this.browserVoice.stop();
     if (this.source) {
       this.source.stop();
       this.source = null;

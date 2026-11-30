@@ -54,8 +54,15 @@ It remains bound to its draft, purpose, nonce and turn; the ordinary domain stat
 machine owns repairs, review and approval. A transcript can never directly create
 a teacher receipt. Literal words are not rewritten by a language model.
 
-Read-aloud uses `gemini-3.1-flash-tts-preview`, voice Sulafat. There is no robotic or
-pre-recorded fallback. If speech fails, the exact visible text and screen-reader
+Cloud read-aloud uses `gemini-3.1-flash-tts-preview`, voice Sulafat. It never silently
+switches to another voice. Settings also offers an explicit browser/device voice
+choice with separate English/Hindi voice selection and a preview. After a cloud
+failure, **Read with browser voice** selects that mode and replays the passage.
+It does not call the server's cloud synthesis endpoint. Device voices may use
+their own network services; installed languages, quality and availability vary.
+Missing voices show an error rather than reading Hindi with an English voice.
+Stop cancels queued speech; switching voice never approves text or opens a mic.
+If speech fails, the exact visible text and screen-reader
 path remain. Current Google pricing lists free-tier access to both models, subject
 to account eligibility and quotas; this adapter makes no unlimited-free promise.
 Use fictional answers: free-tier provider data handling does not make this a
