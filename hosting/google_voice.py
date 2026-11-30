@@ -20,8 +20,12 @@ log = logging.getLogger(__name__)
 
 
 class VoiceError(Exception):
-    def __init__(self, status, detail):
+    def __init__(self, status, detail, retry_after=None):
         self.status, self.detail = status, detail
+        value = str(retry_after) if retry_after is not None else ""
+        self.retry_after = (
+            str(min(int(value), 3600)) if value.isdigit() and len(value) <= 6 else None
+        )
         super().__init__(detail)
 
 
@@ -87,6 +91,7 @@ class GoogleVoice:
                 response = await client.post(
                     API + route, headers={"x-goog-api-key": self.key}, json=body
                 )
+            retry_after = response.headers.get("retry-after")
             if response.status_code == 429:
                 log.warning(
                     "voice_provider_failure operation=%s category=quota status=429",
@@ -97,6 +102,18 @@ class GoogleVoice:
                     "Read-aloud reached the voice service limit. Try again later. You can still read the question on screen or use your screen reader."
                     if operation == "read-aloud"
                     else "Google voice quota is temporarily unavailable. Your recording is kept on this device. Try reconnecting later or type instead.",
+                    retry_after=retry_after,
+                )
+            if response.status_code in [401, 403]:
+                log.warning(
+                    "voice_provider_failure operation=%s category=authentication status=%s",
+                    operation,
+                    response.status_code,
+                )
+                raise VoiceError(
+                    503,
+                    "The site's voice service could not authenticate. Please notify the site owner. You can still read the question on screen or use your screen reader.",
+                    retry_after=retry_after,
                 )
             if not response.is_success:
                 log.warning(
@@ -107,6 +124,7 @@ class GoogleVoice:
                 raise VoiceError(
                     503,
                     "Google voice could not connect. Your saved work is safe. Try again or type instead.",
+                    retry_after=retry_after,
                 )
             return response.json()
         except (httpx.HTTPError, ValueError, KeyError):

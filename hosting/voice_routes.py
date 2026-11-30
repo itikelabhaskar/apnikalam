@@ -27,7 +27,13 @@ def attach_voice(local, voice, budget, actor):
     async def error(request, ex):
         from starlette.responses import JSONResponse
 
-        return JSONResponse({"detail": ex.detail}, status_code=ex.status)
+        return JSONResponse(
+            {"detail": ex.detail},
+            status_code=ex.status,
+            headers={"Retry-After": ex.retry_after}
+            if ex.retry_after is not None
+            else None,
+        )
 
     async def live_token(body: dict):
         draft_id, job_id = body.get("draftId"), body.get("jobId")

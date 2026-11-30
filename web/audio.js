@@ -98,49 +98,57 @@ export class AudioEngine {
   async play(url) {
     const token = ++this.playToken;
     this.gate = false;
-    const target = new URL(url, location.origin);
-    const r =
-      target.pathname === "/api/notice"
-        ? await fetch("/api/host/speak", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: target.searchParams.get("text") }),
-          })
-        : await fetch(url);
-    if (token !== this.playToken)
-      throw new DOMException("Stopped", "AbortError");
-    if (!r.ok) {
-      let message =
-        "Read-aloud is unavailable. Try Listen again, or use your screen reader.";
-      try {
-        if (r.headers.get("content-type")?.includes("json")) {
-          const detail = (await r.json()).detail;
-          if (typeof detail === "string" && detail.length <= 500)
-            message = detail;
-        }
-      } catch {}
+    try {
+      const target = new URL(url, location.origin);
+      const r =
+        target.pathname === "/api/notice"
+          ? await fetch("/api/host/speak", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text: target.searchParams.get("text") }),
+            })
+          : await fetch(url);
       if (token !== this.playToken)
         throw new DOMException("Stopped", "AbortError");
-      throw Object.assign(new Error(message), { status: r.status });
+      if (!r.ok) {
+        let message =
+          r.status === 504
+            ? "The voice took too long to respond. Try Read question again."
+            : "Read-aloud is unavailable. Try Listen again, or use your screen reader.";
+        try {
+          if (r.headers.get("content-type")?.includes("json")) {
+            const detail = (await r.json()).detail;
+            if (typeof detail === "string" && detail.length <= 500)
+              message = detail;
+          }
+        } catch {}
+        if (token !== this.playToken)
+          throw new DOMException("Stopped", "AbortError");
+        throw Object.assign(new Error(message), { status: r.status });
+      }
+      const b = await r.arrayBuffer();
+      if (token !== this.playToken)
+        throw new DOMException("Stopped", "AbortError");
+      const audio = await this.ctx.decodeAudioData(b);
+      if (token !== this.playToken)
+        throw new DOMException("Stopped", "AbortError");
+      await new Promise((resolve, reject) => {
+        this.source = this.ctx.createBufferSource();
+        this.source.buffer = audio;
+        this.source.connect(this.ctx.destination);
+        this.source.onended = () => {
+          this.source = null;
+          token === this.playToken
+            ? resolve()
+            : reject(new DOMException("Stopped", "AbortError"));
+        };
+        this.source.start();
+      });
+    } catch (error) {
+      if (token !== this.playToken)
+        throw new DOMException("Stopped", "AbortError");
+      throw error;
     }
-    const b = await r.arrayBuffer();
-    if (token !== this.playToken)
-      throw new DOMException("Stopped", "AbortError");
-    const audio = await this.ctx.decodeAudioData(b);
-    if (token !== this.playToken)
-      throw new DOMException("Stopped", "AbortError");
-    await new Promise((resolve, reject) => {
-      this.source = this.ctx.createBufferSource();
-      this.source.buffer = audio;
-      this.source.connect(this.ctx.destination);
-      this.source.onended = () => {
-        this.source = null;
-        token === this.playToken
-          ? resolve()
-          : reject(new DOMException("Stopped", "AbortError"));
-      };
-      this.source.start();
-    });
   }
   stop() {
     this.playToken++;
