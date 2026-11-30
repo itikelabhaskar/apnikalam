@@ -60,9 +60,6 @@ def test_browser_typed_repair_receipt_notes_export_and_isolation():
         page.goto(base)
         expect(page.locator("#editor")).to_be_visible()
         expect(page.locator("#mic")).to_be_disabled()
-        expect(page.locator(".hosting-note")).to_contain_text(
-            "Voice is being connected"
-        )
         page.locator("#typed").evaluate("el=>el.open=true")
         page.locator("#typed-text").fill("Plants use light.")
         page.locator("#typed-submit").click()

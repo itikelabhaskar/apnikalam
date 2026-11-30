@@ -101,7 +101,7 @@ class GoogleVoice:
                     429,
                     "Read-aloud reached the voice service limit. Try again later. You can still read the question on screen or use your screen reader."
                     if operation == "read-aloud"
-                    else "Google voice quota is temporarily unavailable. Your recording is kept on this device. Try reconnecting later or type instead.",
+                    else "Voice is temporarily unavailable. Your recording is kept on this device. Try reconnecting later or type instead.",
                     retry_after=retry_after,
                 )
             if response.status_code in [401, 403]:
@@ -123,7 +123,7 @@ class GoogleVoice:
                 )
                 raise VoiceError(
                     503,
-                    "Google voice could not connect. Your saved work is safe. Try again or type instead.",
+                    "Voice could not connect. Your saved work is safe. Try again or type instead.",
                     retry_after=retry_after,
                 )
             return response.json()
@@ -132,7 +132,7 @@ class GoogleVoice:
                 "voice_provider_failure operation=%s category=connection", operation
             )
             raise VoiceError(
-                503, "Google voice is unavailable. Try again or use your screen reader."
+                503, "Voice is unavailable. Try again or use your screen reader."
             ) from None
 
     async def token(self, language):
@@ -159,7 +159,7 @@ class GoogleVoice:
         name = result.get("name", "")
         if not isinstance(name, str) or not name.startswith("auth_tokens/"):
             raise VoiceError(
-                503, "Google did not provide a live voice session. Please retry."
+                503, "A live voice session could not start. Please retry."
             )
         return {"name": name, "setup": setup}
 

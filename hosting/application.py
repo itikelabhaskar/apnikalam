@@ -182,13 +182,13 @@ class DurablePractice:
                             "state": state,
                             "provider": "Google Live",
                             "model": "gemini-3.5-transcribe-live",
-                            "detail": "Online speech uses Google. Use fictional practice answers."
+                            "detail": "Voice input is ready."
                             if self.voice.enabled
                             else VOICE_DETAIL,
                         },
                         "synthesis": {
                             "state": state,
-                            "detail": "Natural Google voice"
+                            "detail": "Read-aloud is ready."
                             if self.voice.enabled
                             else VOICE_DETAIL,
                             "languages": {

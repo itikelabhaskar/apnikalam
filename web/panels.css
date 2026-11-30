@@ -187,15 +187,3 @@
     padding: 18px;
   }
 }
-
-.hosting-note {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 16px 20px;
-  margin: 20px 0;
-  background: var(--paper);
-  color: var(--ink);
-}
-.hosting-note p {
-  margin: 6px 0 0;
-}

@@ -44,17 +44,11 @@ const sessionReady = (async () => {
     body: JSON.stringify({ actor }),
   });
   if (!response.ok)
-    throw new Error(
-      "Online practice could not initialise. Reload to try again.",
-    );
+    throw new Error("Your work could not open. Reload to try again.");
   const session = await response.json();
   if (session.actor !== actor) await browserIdentity(session.actor);
   if (!session.voiceReady) {
     document.documentElement.dataset.hosted = "pending";
-    const banner = document.querySelector(".hosting-note p");
-    if (banner)
-      banner.textContent =
-        "Voice is being connected. You can type, repair words and send a reviewed copy to the teacher view in this browser.";
     try {
       localStorage.setItem("apni-narration", "screen-reader");
     } catch {}

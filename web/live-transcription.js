@@ -133,7 +133,7 @@ export class LiveTranscription {
         const data = JSON.parse(raw);
         if (data.error)
           throw new Error(
-            "Google live voice is unavailable. Your recording stays on this device.",
+            "Live voice is unavailable. Your recording stays on this device.",
           );
         if ("setupComplete" in data) {
           clearTimeout(this.timer);
