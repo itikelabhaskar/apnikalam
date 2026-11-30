@@ -766,6 +766,10 @@ async function presentState(
       );
   } catch (e) {
     if (e.name !== "AbortError") {
+      if (epoch !== playEpoch) return;
+      audio.status(
+        "Read-aloud is unavailable. Microphone off. Try Listen again or use your screen reader.",
+      );
       notice(e.message);
       $("use-reader").hidden = !draft?.proposal;
     }

@@ -61,6 +61,19 @@ to account eligibility and quotas; this adapter makes no unlimited-free promise.
 Use fictional answers: free-tier provider data handling does not make this a
 validated school deployment.
 
+Generated read-aloud is also cached privately across function restarts. The cache
+has32fixed slots, each at most2MiB, and verifies a model/voice/language/text digest
+before reuse. Slot collisions evict clips instead of returning another question.
+Cache hits do not reserve or consume a new provider request. Raw microphone audio
+does not enter this cache. A failed cache write never discards valid generated
+audio. This reduces repeated question playback requests without guaranteeing
+provider availability for a new passage.
+
+Read-aloud failures show the safe server reason (for example, a voice-service
+limit), keep the microphone off and allow retry. Late errors after Stop or a newer
+playback are ignored. Operational provider logs include operation/category/status
+only; they do not contain speech text, keys, tokens or browser identifiers.
+
 Durable shared counters cap the project at300live sessions and600speech requests
 per UTCday, with60/120per browser. Failed requests also consume reservations;
 resetting a browser cannot bypass the project ceiling. These practice limits are
@@ -96,6 +109,7 @@ Run adapter/domain and browser checks in an isolated environment:
 ```sh
 python -m pytest -p no:cacheprovider tests -q
 node tests/live-transcription.mjs
+node tests/playback-errors.mjs
 ```
 
 Tests cover session initialization, delayed navigation, simultaneous writes,

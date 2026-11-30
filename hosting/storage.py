@@ -24,6 +24,13 @@ class BlobStorage:
         self.transport = transport
 
     def key(self, actor):
+        cache_key = re.fullmatch(
+            r"system:voice-cache:v1:([0-9]|[12][0-9]|3[01])", actor
+        )
+        if cache_key:
+            if not re.fullmatch(r"[a-zA-Z0-9]+", self.store):
+                raise StorageUnavailable("Private storage is not configured")
+            return "system/voice-cache/v1/" + cache_key[1] + ".bin"
         if actor == VOICE_BUDGET_KEY:
             if not re.fullmatch(r"[a-zA-Z0-9]+", self.store):
                 raise StorageUnavailable("Private storage is not configured")

@@ -12,6 +12,7 @@ from server.db import Conflict
 from server.turns import CAPTURE_PURPOSES, readback_enabled
 from server.language import language, content_language
 from .google_voice import VoiceError, LIVE_MODEL
+from .playback import VoicePlayback
 
 
 def attach_voice(local, voice, budget, actor):
@@ -169,8 +170,8 @@ def attach_voice(local, voice, budget, actor):
         return store.job(t["draftId"], t["jobId"])
 
     async def speak(text, lang):
-        await budget.reserve(actor, "tts")
-        return Response(await voice.speak(text, lang), media_type="audio/wav")
+        playback = VoicePlayback(budget.storage, voice, budget, actor)
+        return Response(await playback.render(text, lang), media_type="audio/wav")
 
     async def read(id: str, segmentid: str):
         d = store.get(id)

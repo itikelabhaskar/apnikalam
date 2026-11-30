@@ -8,12 +8,15 @@ import json
 import os
 import time
 import wave
+import logging
 import httpx
 from .storage import WriteConflict, VOICE_BUDGET_KEY
 
 LIVE_MODEL = "gemini-3.5-transcribe-live"
 TTS_MODEL = "gemini-3.1-flash-tts-preview"
+TTS_VOICE = "Sulafat"
 API = "https://generativelanguage.googleapis.com/v1beta/"
+log = logging.getLogger(__name__)
 
 
 class VoiceError(Exception):
@@ -71,6 +74,7 @@ class GoogleVoice:
         self.cache = {}
 
     async def request(self, route, body):
+        operation = "read-aloud" if ":generateContent" in route else "transcription"
         if not self.enabled:
             raise VoiceError(
                 503,
@@ -84,17 +88,31 @@ class GoogleVoice:
                     API + route, headers={"x-goog-api-key": self.key}, json=body
                 )
             if response.status_code == 429:
+                log.warning(
+                    "voice_provider_failure operation=%s category=quota status=429",
+                    operation,
+                )
                 raise VoiceError(
                     429,
-                    "Google voice quota is temporarily unavailable. Your recording is kept on this device. Try reconnecting later or type instead.",
+                    "Read-aloud reached the voice service limit. Try again later. You can still read the question on screen or use your screen reader."
+                    if operation == "read-aloud"
+                    else "Google voice quota is temporarily unavailable. Your recording is kept on this device. Try reconnecting later or type instead.",
                 )
             if not response.is_success:
+                log.warning(
+                    "voice_provider_failure operation=%s category=upstream status=%s",
+                    operation,
+                    response.status_code,
+                )
                 raise VoiceError(
                     503,
                     "Google voice could not connect. Your saved work is safe. Try again or type instead.",
                 )
             return response.json()
         except (httpx.HTTPError, ValueError, KeyError):
+            log.warning(
+                "voice_provider_failure operation=%s category=connection", operation
+            )
             raise VoiceError(
                 503, "Google voice is unavailable. Try again or use your screen reader."
             ) from None
@@ -152,7 +170,7 @@ class GoogleVoice:
                 "generationConfig": {
                     "responseModalities": ["AUDIO"],
                     "speechConfig": {
-                        "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Sulafat"}}
+                        "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": TTS_VOICE}}
                     },
                 },
             },

@@ -107,11 +107,25 @@ export class AudioEngine {
             body: JSON.stringify({ text: target.searchParams.get("text") }),
           })
         : await fetch(url);
-    if (!r.ok)
-      throw new Error(
-        "Audio could not play. Try Listen again, or use your screen reader.",
-      );
+    if (token !== this.playToken)
+      throw new DOMException("Stopped", "AbortError");
+    if (!r.ok) {
+      let message =
+        "Read-aloud is unavailable. Try Listen again, or use your screen reader.";
+      try {
+        if (r.headers.get("content-type")?.includes("json")) {
+          const detail = (await r.json()).detail;
+          if (typeof detail === "string" && detail.length <= 500)
+            message = detail;
+        }
+      } catch {}
+      if (token !== this.playToken)
+        throw new DOMException("Stopped", "AbortError");
+      throw Object.assign(new Error(message), { status: r.status });
+    }
     const b = await r.arrayBuffer();
+    if (token !== this.playToken)
+      throw new DOMException("Stopped", "AbortError");
     const audio = await this.ctx.decodeAudioData(b);
     if (token !== this.playToken)
       throw new DOMException("Stopped", "AbortError");
