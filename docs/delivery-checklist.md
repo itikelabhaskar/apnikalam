@@ -14,7 +14,11 @@ Requirements rechecked against the organiser's
 - Produce a text-readable PDF covering the problem/solution, users and potential
   reach, dependencies and cost/availability risks, and launch plan. Keep it within
   30 pages and below 10,000,000 bytes; key claims must appear as text.
-- Review the final links, PDF and actual team home state before the single submission.
+- Fill in the actual team home state and each member's occupation (Student or
+  Working) plus college/company. The 30 November form requires the member details
+  at Submit even though the generic schema does not mark them as a normal required field.
+- Review the final links and PDF before the single submission. Push the intended
+  final code first: Submit freezes the repository commit used for evaluation.
 - A working live link is optional. If supplied, it must be public, show the same
   prototype and remain reachable during evaluation. Explain the local and hosted
   speech-provider difference consistently across the README, deck and video.
